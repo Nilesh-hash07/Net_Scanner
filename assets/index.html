@@ -1,0 +1,1081 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NETSCAN // CRIMSON OBSERVABILITY HUD</title>
+<style>
+  :root {
+    --bg: #050507;
+    --panel: #0c090b;
+    --panel-alt: #150c0f;
+    --border: #2c1317;
+    --border-hi: #88131d;
+    --text: #f5eaec;
+    --muted: #9a8286;
+    --red: #dc2626;
+    --red-bright: #f87171;
+    --rose: #f43f5e;
+    --ember: #fb923c;
+    --gold: #facc15;
+    --ok: #22c55e;
+    --font-mono: ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: radial-gradient(circle at top right, #1a070b 0%, var(--bg) 55%);
+    color: var(--text);
+    font-family: var(--font-mono);
+    font-size: 12px;
+    line-height: 1.4;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+  header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 9px 16px;
+    background: rgba(11, 8, 10, 0.96);
+    border-bottom: 1px solid var(--border-hi);
+    box-shadow: 0 2px 20px rgba(220, 38, 38, 0.16);
+    position: sticky;
+    top: 0;
+    z-index: 30;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    font-weight: 800;
+    letter-spacing: 0.1em;
+    color: var(--red-bright);
+  }
+  .pulse {
+    width: 9px; height: 9px; border-radius: 50%;
+    background: var(--red);
+    box-shadow: 0 0 10px var(--red);
+  }
+  .pulse.offline { background: #52525b; box-shadow: none; }
+  .header-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+  .pill {
+    padding: 2px 8px; border-radius: 4px;
+    border: 1px solid var(--border-hi);
+    background: var(--panel-alt); color: var(--text); font-size: 11px;
+  }
+  .pill.online { border-color: #166534; color: #4ade80; background: rgba(34,197,94,0.1); }
+  .pill.degraded { border-color: #92400e; color: var(--ember); background: rgba(251,146,60,0.12); }
+  .pill.offline { border-color: var(--red); color: var(--red-bright); background: rgba(220,38,38,0.18); }
+  .pill.replay { border-color: var(--gold); color: var(--gold); background: rgba(250,204,21,0.14); font-weight: 700; }
+  .btn {
+    background: rgba(220, 38, 38, 0.16);
+    color: var(--red-bright);
+    border: 1px solid var(--border-hi);
+    padding: 4px 9px; border-radius: 4px;
+    cursor: pointer; font-family: inherit; font-size: 11px; font-weight: 700;
+    text-decoration: none; transition: 0.15s;
+  }
+  .btn:hover, .btn.active { background: var(--red); border-color: var(--red-bright); color: #fff; }
+  .btn.live-resume { background: #166534; border-color: #4ade80; color: #fff; display: none; }
+  main { padding: 12px 16px 28px; display: grid; gap: 12px; }
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .grid-60-40 { display: grid; grid-template-columns: 3fr 2fr; gap: 12px; }
+  @media (max-width: 1120px) { .grid-2, .grid-60-40 { grid-template-columns: 1fr; } }
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+  .card-hdr {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+    gap: 8px; padding: 7px 12px;
+    background: var(--panel-alt);
+    border-bottom: 1px solid var(--border);
+    font-size: 11px; font-weight: 700; color: var(--red-bright); letter-spacing: 0.06em;
+  }
+  .card-body { padding: 10px 12px; flex: 1; position: relative; }
+
+  /* Protocol Stacked Bar */
+  .proto-bar {
+    height: 10px; border-radius: 4px; overflow: hidden;
+    display: flex; background: #12090b; border: 1px solid var(--border);
+    margin-bottom: 6px;
+  }
+  .proto-legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 11px; color: var(--muted); }
+  .proto-dot { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 4px; }
+
+  /* Wi-Fi RF Strip */
+  #wifiCard { display: none; }
+  .wifi-kpis { display: flex; flex-wrap: wrap; gap: 16px; font-size: 11.5px; }
+
+  .kpi-row { display: flex; flex-wrap: wrap; gap: 14px; margin-bottom: 8px; font-size: 11.5px; }
+  .kpi-lbl { color: var(--muted); }
+  .rx-val { color: var(--red-bright); font-weight: 700; }
+  .tx-val { color: var(--ember); font-weight: 700; }
+
+  .chart-wrap { position: relative; width: 100%; }
+  canvas.viz-canvas {
+    width: 100%; display: block;
+    background: #060405;
+    border: 1px solid #240f13; border-radius: 4px;
+  }
+  canvas.timeline-canvas { height: 145px; cursor: crosshair; }
+  canvas.lat-canvas { height: 105px; cursor: crosshair; }
+  canvas.kinetic-canvas { height: 270px; cursor: grab; }
+  canvas.world-canvas { height: 270px; }
+
+  .tooltip {
+    position: absolute; pointer-events: none; display: none;
+    background: rgba(9, 5, 7, 0.96);
+    border: 1px solid var(--red); border-radius: 4px;
+    padding: 5px 8px; font-size: 11px; color: var(--text);
+    z-index: 20; white-space: nowrap;
+    box-shadow: 0 4px 16px rgba(0,0,0,0.8);
+  }
+  .search-input {
+    background: #060405; border: 1px solid var(--border-hi);
+    color: var(--text); padding: 4px 8px; border-radius: 4px;
+    font-family: inherit; font-size: 11px; min-width: 210px;
+  }
+  .search-input:focus { outline: none; border-color: var(--red-bright); }
+  .table-wrap { overflow-x: auto; max-height: 330px; overflow-y: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 11px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #1d0d10; white-space: nowrap; }
+  th { position: sticky; top: 0; background: #12090b; color: var(--red-bright); font-weight: 700; z-index: 2; }
+  tbody tr { cursor: pointer; }
+  tbody tr:hover { background: rgba(220, 38, 38, 0.13); }
+  .tag {
+    display: inline-block; padding: 1px 5px; margin: 1px 2px 1px 0;
+    border-radius: 3px; background: rgba(220,38,38,0.16);
+    border: 1px solid rgba(248,113,113,0.35); color: var(--red-bright); font-size: 10px;
+  }
+  .tag-os { background: rgba(251,146,60,0.14); border-color: rgba(251,146,60,0.4); color: var(--ember); }
+
+  /* Waterfall bar */
+  .wf-bar { height: 14px; display: flex; border-radius: 3px; overflow: hidden; border: 1px solid var(--border-hi); background: #0a0607; margin: 6px 0; }
+
+  /* Slide-over Drawer */
+  .drawer-backdrop {
+    position: fixed; inset: 0; background: rgba(0,0,0,0.78);
+    display: none; justify-content: flex-end; z-index: 50;
+  }
+  .drawer-backdrop.open { display: flex; }
+  .drawer {
+    width: min(520px, 95vw); background: var(--panel);
+    border-left: 1px solid var(--red); height: 100%;
+    overflow-y: auto; padding: 16px;
+    display: flex; flex-direction: column; gap: 12px;
+  }
+  .drawer h2 { font-size: 14px; color: var(--red-bright); display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .kv-grid {
+    display: grid; grid-template-columns: 125px 1fr; gap: 6px 10px;
+    font-size: 11.5px; background: #060405; padding: 10px;
+    border-radius: 4px; border: 1px solid var(--border);
+  }
+  .kv-grid .k { color: var(--muted); }
+  .banner-card { background: #060405; border: 1px solid var(--border); border-radius: 4px; padding: 8px; margin-bottom: 6px; }
+  .banner-card pre { margin-top: 4px; color: var(--muted); white-space: pre-wrap; word-break: break-all; font-size: 10.5px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <span id="wsDot" class="pulse"></span>
+    <span>NETSCAN // CRIMSON HUD</span>
+    <span id="replayBadge" class="pill replay" style="display:none">REPLAY</span>
+    <button id="liveResumeBtn" class="btn live-resume">● LIVE</button>
+  </div>
+  <div class="header-meta">
+    <span>IF: <strong id="hdrIface">--</strong></span>
+    <span>CIDR: <strong id="hdrCidr">--</strong></span>
+    <span>GW: <strong id="hdrGw">--</strong></span>
+    <span>RX: <strong id="hdrRx" class="rx-val">0.00M</strong></span>
+    <span>TX: <strong id="hdrTx" class="tx-val">0.00M</strong></span>
+    <span id="hdrWan" class="pill">--</span>
+    <span id="hdrPcap" class="pill">PCAP: 0.0 MB</span>
+    <a class="btn" href="/api/export.pcap">EXPORT PCAP</a>
+    <button class="btn" id="rescanBtn">RESCAN</button>
+  </div>
+</header>
+
+<main>
+  <!-- Protocol Breakdown + Conditional Wi-Fi RF Strip -->
+  <section class="card">
+    <div class="card-hdr">
+      <span>L7 PROTOCOL BREAKDOWN (QUIC / TLS / DNS / SSH / OTHER)</span>
+      <span id="protoTotalLbl" style="color:var(--muted);font-weight:400">0 B classified</span>
+    </div>
+    <div class="card-body" style="padding:8px 12px;">
+      <div class="proto-bar" id="protoBar"></div>
+      <div class="proto-legend" id="protoLegend"></div>
+    </div>
+  </section>
+
+  <section class="card" id="wifiCard">
+    <div class="card-hdr">
+      <span>LINUX WIRELESS RF TELEMETRY (nl80211)</span>
+      <span id="wifiBssid" style="color:var(--muted);font-weight:400">--</span>
+    </div>
+    <div class="card-body">
+      <div class="wifi-kpis" id="wifiKpis"></div>
+    </div>
+  </section>
+
+  <!-- Row 1: 60fps Kinetic Topology Canvas + Live Outbound World Arc Map -->
+  <section class="grid-2">
+    <div class="card">
+      <div class="card-hdr">
+        <span>KINETIC TOPOLOGY GRAPH (PROCESSES → HOST → GW → HOPS → ASNs)</span>
+        <span style="color:var(--muted);font-weight:400">60fps · Drag nodes</span>
+      </div>
+      <div class="card-body">
+        <div class="chart-wrap">
+          <canvas id="kineticCanvas" class="viz-canvas kinetic-canvas"></canvas>
+          <div id="kineticTip" class="tooltip"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-hdr">
+        <span>LIVE OUTBOUND WORLD ARC MAP (OFFLINE ASN / GEOIP)</span>
+        <span id="arcCountLbl" style="color:var(--muted);font-weight:400">0 active arcs</span>
+      </div>
+      <div class="card-body">
+        <div class="chart-wrap">
+          <canvas id="worldCanvas" class="viz-canvas world-canvas"></canvas>
+          <div id="worldTip" class="tooltip"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Row 2: Time-Travel Multi-Resolution Telemetry Charts -->
+  <section class="card">
+    <div class="card-hdr">
+      <span>MULTI-RESOLUTION TELEMETRY TIMELINE (CLICK OR DRAG TO ENTER TIME-TRAVEL REPLAY)</span>
+      <div style="display:flex;gap:5px;align-items:center;">
+        <button class="btn active" data-res="10m">10m</button>
+        <button class="btn" data-res="2h">2h</button>
+        <button class="btn" data-res="24h">24h</button>
+      </div>
+    </div>
+    <div class="card-body">
+      <div class="kpi-row">
+        <span><span class="kpi-lbl">RX:</span> <span id="kpiRx" class="rx-val">0.00 Mbps</span> (<span id="kpiRxPps">0</span> pps)</span>
+        <span><span class="kpi-lbl">TX:</span> <span id="kpiTx" class="tx-val">0.00 Mbps</span> (<span id="kpiTxPps">0</span> pps)</span>
+        <span><span class="kpi-lbl">GW RTT/Jit:</span> <strong id="kpiGw">--</strong></span>
+        <span><span class="kpi-lbl">DNS RTT:</span> <strong id="kpiDns" style="color:var(--ember)">--</strong></span>
+        <span><span class="kpi-lbl">TCP Retrans:</span> <strong id="kpiRetrans" style="color:var(--red-bright)">0</strong></span>
+      </div>
+      <div class="grid-2">
+        <div class="chart-wrap">
+          <canvas id="tpCanvas" class="viz-canvas timeline-canvas"></canvas>
+          <div id="tpTip" class="tooltip"></div>
+        </div>
+        <div class="chart-wrap">
+          <canvas id="latCanvas" class="viz-canvas timeline-canvas"></canvas>
+          <div id="latTip" class="tooltip"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Row 3: Live Flows Inspector (click row for DNS->TCP->TLS Waterfall & GeoIP) -->
+  <section class="card">
+    <div class="card-hdr">
+      <span id="flowsTitle">LIVE FLOWS INSPECTOR (CLICK ANY FLOW FOR DNS → TCP → TLS WATERFALL)</span>
+      <div style="display:flex;gap:8px;align-items:center;">
+        <span id="flowCount" style="color:var(--muted)">0 flows</span>
+        <input id="flowFilter" class="search-input" type="text" placeholder="Search process, PID, SNI, ASN, IP...">
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>PROCESS (PID)</th>
+            <th>L7 / PROTO</th>
+            <th>LOCAL</th>
+            <th>REMOTE IP:PORT</th>
+            <th>SNI / DOMAIN</th>
+            <th>ASN / LOCATION</th>
+            <th>WATERFALL (DNS|TCP|TLS)</th>
+            <th>BYTES</th>
+            <th>STATE</th>
+          </tr>
+        </thead>
+        <tbody id="flowsTbody">
+          <tr><td colspan="9" style="color:var(--muted);text-align:center;padding:16px;">Collecting socket telemetry...</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- Row 4: Discovered LAN Devices -->
+  <section class="card">
+    <div class="card-hdr">
+      <span>DISCOVERED LAN DEVICES (ARP / DHCP / mDNS / PORTS)</span>
+      <div style="display:flex;gap:8px;align-items:center;">
+        <span id="hostCount" style="color:var(--muted)">0 hosts</span>
+        <input id="hostFilter" class="search-input" type="text" placeholder="Filter IP, MAC, vendor, OS, port...">
+        <button class="btn" id="sortHostsBtn">Sort: IP</button>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>IP</th><th>MAC</th><th>VENDOR</th><th>HOSTNAME / OS CLASS</th><th>OPEN PORTS</th><th>RTT</th><th>STATUS</th>
+          </tr>
+        </thead>
+        <tbody id="hostsTbody">
+          <tr><td colspan="7" style="color:var(--muted);text-align:center;padding:16px;">Discovering local segment...</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<div class="drawer-backdrop" id="drawerBackdrop">
+  <div class="drawer">
+    <h2>
+      <span id="drawerTitle">Inspector</span>
+      <div style="display:flex;gap:6px;">
+        <a class="btn" id="drawerPcapBtn" href="#">PCAP</a>
+        <button class="btn" id="closeDrawerBtn">CLOSE</button>
+      </div>
+    </h2>
+    <div id="drawerContent"></div>
+  </div>
+</div>
+
+<script>
+(() => {
+  let latestState = null;
+  let activeRes = '10m';
+  let hostSort = 'ip';
+  let ws = null;
+  let tpHoverIdx = null, latHoverIdx = null;
+  let replayMode = false;
+  let replayIdx = null;
+  let timelineDragging = false;
+
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const fmtMs = (v) => (v === null || v === undefined) ? '--' : `${v.toFixed(1)}ms`;
+  const fmtBytes = (b) => !b ? '0 B' : b >= 1048576 ? `${(b/1048576).toFixed(1)} MB` : b >= 1024 ? `${(b/1024).toFixed(1)} KB` : `${b} B`;
+  const ipToNum = (ip) => ip.split('.').reduce((a, o) => ((a << 8) + (parseInt(o, 10) || 0)) >>> 0, 0);
+
+  function getSeries() {
+    if (!latestState || !latestState.history) return [];
+    if (activeRes === '2h') return latestState.history.tier_2h || [];
+    if (activeRes === '24h') return latestState.history.tier_24h || [];
+    return latestState.history.tier_10m || [];
+  }
+
+  // ============== PROTOCOL STACKED BAR ==============
+  function renderProtocols(p) {
+    if (!p) return;
+    const buckets = [
+      { name: 'QUIC', bytes: p.quic_bytes || 0, col: '#dc2626' },
+      { name: 'TLS',  bytes: p.tls_bytes  || 0, col: '#f87171' },
+      { name: 'DNS',  bytes: p.dns_bytes  || 0, col: '#fb923c' },
+      { name: 'SSH',  bytes: p.ssh_bytes  || 0, col: '#facc15' },
+      { name: 'OTHER',bytes: (p.other_bytes || 0) + (p.mdns_bytes || 0), col: '#52525b' }
+    ];
+    const total = buckets.reduce((s, b) => s + b.bytes, 0);
+    $('protoTotalLbl').textContent = `${fmtBytes(total)} classified`;
+    const denom = Math.max(1, total);
+    $('protoBar').innerHTML = buckets.map(b => `<div style="width:${(b.bytes/denom*100).toFixed(2)}%;background:${b.col}"></div>`).join('');
+    $('protoLegend').innerHTML = buckets.map(b =>
+      `<span><span class="proto-dot" style="background:${b.col}"></span>${b.name}: <strong style="color:var(--text)">${(b.bytes/denom*100).toFixed(1)}%</strong> (${fmtBytes(b.bytes)})</span>`
+    ).join('');
+  }
+
+  // ============== WI-FI RF STRIP ==============
+  function renderWifi(w) {
+    const card = $('wifiCard');
+    if (!w) { card.style.display = 'none'; return; }
+    card.style.display = 'flex';
+    $('wifiBssid').textContent = `BSSID: ${w.bssid || '--'}`;
+    $('wifiKpis').innerHTML = `
+      <span><span class="kpi-lbl">SSID:</span> <strong style="color:#fff">${esc(w.ssid || '--')}</strong></span>
+      <span><span class="kpi-lbl">Channel:</span> <strong style="color:var(--ember)">${w.freq_mhz ? w.freq_mhz + ' MHz' : '--'} (${esc(w.channel_width || '--')})</strong></span>
+      <span><span class="kpi-lbl">Signal:</span> <strong style="color:var(--red-bright)">${w.signal_dbm != null ? w.signal_dbm.toFixed(0) + ' dBm' : '--'}</strong></span>
+      <span><span class="kpi-lbl">Noise:</span> <strong>${w.noise_dbm != null ? w.noise_dbm.toFixed(0) + ' dBm' : '--'}</strong></span>
+      <span><span class="kpi-lbl">SNR:</span> <strong style="color:#4ade80">${w.snr_db != null ? w.snr_db.toFixed(0) + ' dB' : '--'}</strong></span>
+      <span><span class="kpi-lbl">PHY Bitrate:</span> <strong style="color:var(--ember)">RX ${w.rx_bitrate_mbps != null ? w.rx_bitrate_mbps.toFixed(0) : '--'} / TX ${w.tx_bitrate_mbps != null ? w.tx_bitrate_mbps.toFixed(0) : '--'} Mbps</strong></span>
+    `;
+  }
+
+  // ============== TIME-TRAVEL TIMELINE CHARTS ==============
+  function drawTimeline(canvasId, tipId, series, config, hoverIdx) {
+    const canvas = $(canvasId), tip = $(tipId);
+    const ctx = canvas.getContext('2d');
+    const dpr = window.devicePixelRatio || 1;
+    const rect = canvas.getBoundingClientRect();
+    const w = Math.max(240, Math.floor(rect.width)), h = Math.max(100, Math.floor(rect.height));
+    if (canvas.width !== w * dpr || canvas.height !== h * dpr) { canvas.width = w * dpr; canvas.height = h * dpr; }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+
+    const padL = 42, padR = 12, padT = 16, padB = 18;
+    const cw = w - padL - padR, ch = h - padT - padB;
+    const data = series.slice(-240);
+
+    let maxVal = config.minMax || 1.0;
+    for (const pt of data) {
+      for (const s of config.series) {
+        const v = pt[s.key];
+        if (typeof v === 'number' && v > maxVal) maxVal = v;
+      }
+    }
+    maxVal *= 1.15;
+
+    ctx.strokeStyle = '#230f13'; ctx.lineWidth = 1; ctx.fillStyle = '#9a8286'; ctx.font = '10px monospace';
+    for (let i = 0; i <= 3; i++) {
+      const y = padT + (ch * i) / 3;
+      ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(w - padR, y); ctx.stroke();
+      ctx.fillText((maxVal * (1 - i / 3)).toFixed(1), 4, y + 3);
+    }
+
+    let lx = w - padR - 4; ctx.textAlign = 'right';
+    for (let i = config.series.length - 1; i >= 0; i--) {
+      const s = config.series[i];
+      ctx.fillStyle = s.stroke; ctx.fillText(s.label, lx, 11);
+      lx -= ctx.measureText(s.label).width + 14;
+    }
+    ctx.textAlign = 'left';
+
+    if (data.length < 2) {
+      ctx.fillStyle = '#9a8286'; ctx.fillText(`Collecting ${activeRes} telemetry...`, padL + 10, padT + ch / 2);
+      tip.style.display = 'none'; return;
+    }
+
+    for (const s of config.series) {
+      ctx.beginPath();
+      data.forEach((pt, idx) => {
+        const v = typeof pt[s.key] === 'number' ? pt[s.key] : 0;
+        const x = padL + (idx / (data.length - 1)) * cw;
+        const y = padT + ch - (Math.min(v, maxVal) / maxVal) * ch;
+        if (idx === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      });
+      ctx.strokeStyle = s.stroke; ctx.lineWidth = 1.8; ctx.stroke();
+      if (s.fill) {
+        ctx.lineTo(padL + cw, padT + ch); ctx.lineTo(padL, padT + ch); ctx.closePath();
+        ctx.fillStyle = s.fill; ctx.fill();
+      }
+    }
+
+    // Replay pin marker
+    const activePin = replayMode && replayIdx !== null ? Math.min(replayIdx, data.length - 1) : hoverIdx;
+    if (activePin !== null && activePin >= 0 && activePin < data.length) {
+      const pt = data[activePin];
+      const x = padL + (activePin / (data.length - 1)) * cw;
+      ctx.strokeStyle = replayMode ? '#facc15' : 'rgba(248,113,113,0.75)';
+      ctx.lineWidth = replayMode ? 2 : 1;
+      ctx.setLineDash(replayMode ? [] : [3, 3]);
+      ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, padT + ch); ctx.stroke();
+      ctx.setLineDash([]);
+
+      for (const s of config.series) {
+        const v = typeof pt[s.key] === 'number' ? pt[s.key] : 0;
+        const y = padT + ch - (Math.min(v, maxVal) / maxVal) * ch;
+        ctx.fillStyle = s.stroke; ctx.beginPath(); ctx.arc(x, y, 3.5, 0, Math.PI * 2); ctx.fill();
+      }
+      if (hoverIdx !== null) {
+        const tStr = (pt.timestamp || '').slice(11, 19);
+        tip.innerHTML = [`<strong>${tStr}</strong>`].concat(
+          config.series.map(s => `<span style="color:${s.stroke}">${s.label}:</span> ${typeof pt[s.key] === 'number' ? pt[s.key].toFixed(2) : '--'}`)
+        ).join('<br>');
+        tip.style.display = 'block';
+        tip.style.left = `${Math.min(w - 150, Math.max(padL, x + 10))}px`;
+        tip.style.top = '16px';
+      } else { tip.style.display = 'none'; }
+    } else { tip.style.display = 'none'; }
+  }
+
+  function redrawTimelines() {
+    const series = getSeries();
+    drawTimeline('tpCanvas', 'tpTip', series, {
+      minMax: 0.5,
+      series: [
+        { key: 'rx_mbps', label: 'RX Mbps', stroke: '#ef4444', fill: 'rgba(239,68,68,0.15)' },
+        { key: 'tx_mbps', label: 'TX Mbps', stroke: '#fb923c', fill: 'rgba(251,146,60,0.08)' }
+      ]
+    }, tpHoverIdx);
+
+    const latSeries = [
+      { key: 'gateway_rtt_ms', label: 'GW RTT ms', stroke: '#f87171', fill: null },
+      { key: 'dns_rtt_ms', label: 'DNS RTT ms', stroke: '#fb923c', fill: null }
+    ];
+    if (latestState && latestState.wifi) {
+      latSeries.push({ key: 'wifi_snr_db', label: 'Wi-Fi SNR dB', stroke: '#f43f5e', fill: null });
+    }
+    drawTimeline('latCanvas', 'latTip', series, { minMax: 20, series: latSeries }, latHoverIdx);
+  }
+
+  function enterReplayAt(idx) {
+    const data = getSeries().slice(-240);
+    if (!data.length) return;
+    replayMode = true;
+    replayIdx = Math.max(0, Math.min(data.length - 1, idx));
+    const pt = data[replayIdx];
+    $('replayBadge').style.display = 'inline-block';
+    $('replayBadge').textContent = `REPLAY @ ${(pt.timestamp || '').slice(11, 19)}`;
+    $('liveResumeBtn').style.display = 'inline-block';
+    applyPointKpis(pt);
+    renderReplayFlows(pt);
+    redrawTimelines();
+  }
+
+  function exitReplay() {
+    replayMode = false;
+    replayIdx = null;
+    $('replayBadge').style.display = 'none';
+    $('liveResumeBtn').style.display = 'none';
+    $('flowsTitle').textContent = 'LIVE FLOWS INSPECTOR (CLICK ANY FLOW FOR DNS → TCP → TLS WATERFALL)';
+    if (latestState) renderState(latestState);
+  }
+
+  function bindTimeline(canvasId, setHover) {
+    const canvas = $(canvasId);
+    const calcIdx = (e) => {
+      const data = getSeries().slice(-240);
+      if (data.length < 2) return null;
+      const rect = canvas.getBoundingClientRect();
+      const rel = (e.clientX - rect.left - 42) / Math.max(1, rect.width - 54);
+      return Math.round(Math.max(0, Math.min(1, rel)) * (data.length - 1));
+    };
+    canvas.addEventListener('mousedown', (e) => {
+      const idx = calcIdx(e);
+      if (idx !== null) { timelineDragging = true; enterReplayAt(idx); }
+    });
+    canvas.addEventListener('mousemove', (e) => {
+      const idx = calcIdx(e);
+      setHover(idx);
+      if (timelineDragging && idx !== null) enterReplayAt(idx);
+      else redrawTimelines();
+    });
+    canvas.addEventListener('mouseleave', () => { setHover(null); redrawTimelines(); });
+  }
+  window.addEventListener('mouseup', () => { timelineDragging = false; });
+  $('liveResumeBtn').addEventListener('click', exitReplay);
+
+  // ============== 60FPS KINETIC TOPOLOGY CANVAS ==============
+  const kNodes = new Map();
+  let kEdges = [];
+  let kParticles = [];
+  let draggedNode = null;
+  let kMouse = { x: -1, y: -1 };
+
+  function syncKineticGraph(s) {
+    const canvas = $('kineticCanvas');
+    const w = canvas.getBoundingClientRect().width || 540;
+    const h = 270;
+    const activeIds = new Set();
+
+    function upsertNode(id, label, sub, col, r, tx, ty) {
+      activeIds.add(id);
+      if (!kNodes.has(id)) {
+        kNodes.set(id, { id, label, sub, col, r, x: tx, y: ty, vx: 0, vy: 0, tx, ty });
+      } else {
+        const n = kNodes.get(id);
+        n.label = label; n.sub = sub; n.col = col; n.r = r; n.tx = tx; n.ty = ty;
+      }
+    }
+
+    const hostId = 'host';
+    const gwId = 'gw';
+    upsertNode(hostId, 'HOST', s.network?.local_ip || '--', '#dc2626', 16, w * 0.30, h * 0.5);
+    upsertNode(gwId, 'GW', s.network?.gateway_ip || '--', '#fb923c', 15, w * 0.50, h * 0.5);
+
+    const edges = [];
+    const gwRtt = s.wan?.gateway_rtt_ms;
+    const totalPps = (s.current_point?.rx_pps || 0) + (s.current_point?.tx_pps || 0);
+    edges.push({ from: hostId, to: gwId, rtt: gwRtt, weight: Math.max(1, totalPps / 15) });
+
+    // Top local processes on the left
+    const procMap = new Map();
+    for (const sk of (s.sockets || [])) {
+      if (sk.process_name && sk.process_name !== '-') {
+        procMap.set(sk.process_name, (procMap.get(sk.process_name) || 0) + (sk.bytes || 1));
+      }
+    }
+    const topProcs = Array.from(procMap.entries()).sort((a, b) => b[1] - a[1]).slice(0, 5);
+    topProcs.forEach(([name], i) => {
+      const id = `proc:${name}`;
+      const ty = 38 + (i * (h - 76)) / Math.max(1, topProcs.length - 1 || 1);
+      upsertNode(id, name.slice(0, 10), 'PROC', '#f87171', 10, w * 0.11, ty);
+      edges.push({ from: id, to: hostId, rtt: 1, weight: 1.5 });
+    });
+
+    // Upstream hops in the middle-right
+    const hops = (s.wan?.hops || []).slice(0, 3);
+    let prevHop = gwId;
+    hops.forEach((hop, idx) => {
+      const id = `hop:${hop.ttl}`;
+      const tx = w * (0.63 + idx * 0.09);
+      const ty = h * (idx % 2 === 0 ? 0.34 : 0.66);
+      upsertNode(id, `#${hop.ttl}`, (hop.ip || '*').split(' ')[0], '#facc15', 10, tx, ty);
+      edges.push({ from: prevHop, to: id, rtt: hop.rtt_ms, weight: Math.max(1, totalPps / 25) });
+      prevHop = id;
+    });
+
+    // Top Remote ASNs on the far right
+    const asnMap = new Map();
+    for (const sk of (s.sockets || [])) {
+      if (sk.geo) {
+        const cur = asnMap.get(sk.geo.asn) || { org: sk.geo.org, city: sk.geo.city, bytes: 0 };
+        cur.bytes += (sk.bytes || 1);
+        asnMap.set(sk.geo.asn, cur);
+      }
+    }
+    const topAsns = Array.from(asnMap.entries()).sort((a, b) => b[1].bytes - a[1].bytes).slice(0, 5);
+    topAsns.forEach(([asn, info], i) => {
+      const id = `asn:${asn}`;
+      const ty = 38 + (i * (h - 76)) / Math.max(1, topAsns.length - 1 || 1);
+      upsertNode(id, asn, info.org.slice(0, 14), '#f43f5e', 11, w * 0.90, ty);
+      edges.push({ from: prevHop, to: id, rtt: s.current_point?.dns_rtt_ms || 35, weight: Math.max(1, Math.log10(10 + info.bytes)) });
+    });
+
+    for (const id of Array.from(kNodes.keys())) {
+      if (!activeIds.has(id)) kNodes.delete(id);
+    }
+    kEdges = edges;
+  }
+
+  function rttColor(rtt) {
+    if (rtt === null || rtt === undefined) return '#7f1d1d';
+    if (rtt < 25) return '#22c55e';
+    if (rtt < 80) return '#fb923c';
+    return '#ef4444';
+  }
+
+  function stepKinetic() {
+    const canvas = $('kineticCanvas');
+    const ctx = canvas.getContext('2d');
+    const dpr = window.devicePixelRatio || 1;
+    const rect = canvas.getBoundingClientRect();
+    const w = Math.max(260, Math.floor(rect.width)), h = 270;
+    if (canvas.width !== w * dpr || canvas.height !== h * dpr) { canvas.width = w * dpr; canvas.height = h * dpr; }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+
+    // Subtle spring-physics settle toward target anchors + mutual repulsion
+    const nodes = Array.from(kNodes.values());
+    for (const n of nodes) {
+      if (draggedNode === n) continue;
+      n.vx = (n.vx + (n.tx - n.x) * 0.04) * 0.82;
+      n.vy = (n.vy + (n.ty - n.y) * 0.04) * 0.82;
+      n.x = Math.max(22, Math.min(w - 22, n.x + n.vx));
+      n.y = Math.max(22, Math.min(h - 22, n.y + n.vy));
+    }
+
+    // Spawn packet-pulse particles proportional to live pps
+    if (!replayMode && kEdges.length && kParticles.length < 70 && Math.random() < 0.45) {
+      const e = kEdges[Math.floor(Math.random() * kEdges.length)];
+      kParticles.push({ edge: e, t: 0, speed: 0.012 + Math.min(0.03, e.weight * 0.004) });
+    }
+
+    // Draw edges
+    for (const e of kEdges) {
+      const a = kNodes.get(e.from), b = kNodes.get(e.to);
+      if (!a || !b) continue;
+      ctx.strokeStyle = rttColor(e.rtt);
+      ctx.globalAlpha = 0.55;
+      ctx.lineWidth = Math.min(3.5, 1.2 + e.weight * 0.25);
+      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+
+    // Draw animated packet pulses
+    kParticles = kParticles.filter(p => p.t <= 1);
+    for (const p of kParticles) {
+      p.t += p.speed;
+      const a = kNodes.get(p.edge.from), b = kNodes.get(p.edge.to);
+      if (!a || !b) continue;
+      const px = a.x + (b.x - a.x) * p.t;
+      const py = a.y + (b.y - a.y) * p.t;
+      ctx.fillStyle = '#fff';
+      ctx.shadowColor = rttColor(p.edge.rtt);
+      ctx.shadowBlur = 8;
+      ctx.beginPath(); ctx.arc(px, py, 2.3, 0, Math.PI * 2); ctx.fill();
+      ctx.shadowBlur = 0;
+    }
+
+    // Draw nodes & check hover
+    let hovered = null;
+    ctx.font = '9.5px monospace';
+    ctx.textAlign = 'center';
+    for (const n of nodes) {
+      const dist = Math.hypot(kMouse.x - n.x, kMouse.y - n.y);
+      if (dist <= n.r + 4) hovered = n;
+      ctx.fillStyle = '#14090c';
+      ctx.strokeStyle = n.col;
+      ctx.lineWidth = hovered === n ? 2.6 : 1.7;
+      ctx.beginPath(); ctx.arc(n.x, n.y, n.r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#fff';
+      ctx.fillText(n.label, n.x, n.y + 3);
+      ctx.fillStyle = '#9a8286';
+      ctx.fillText(n.sub, n.x, n.y + n.r + 11);
+    }
+    ctx.textAlign = 'left';
+
+    const tip = $('kineticTip');
+    if (hovered) {
+      tip.innerHTML = `<strong>${esc(hovered.label)}</strong><br>${esc(hovered.sub)}`;
+      tip.style.display = 'block';
+      tip.style.left = `${Math.min(w - 130, hovered.x + 14)}px`;
+      tip.style.top = `${Math.max(8, hovered.y - 24)}px`;
+    } else { tip.style.display = 'none'; }
+  }
+
+  const kc = $('kineticCanvas');
+  kc.addEventListener('mousedown', (e) => {
+    const r = kc.getBoundingClientRect();
+    const mx = e.clientX - r.left, my = e.clientY - r.top;
+    for (const n of kNodes.values()) {
+      if (Math.hypot(mx - n.x, my - n.y) <= n.r + 5) { draggedNode = n; break; }
+    }
+  });
+  kc.addEventListener('mousemove', (e) => {
+    const r = kc.getBoundingClientRect();
+    kMouse.x = e.clientX - r.left; kMouse.y = e.clientY - r.top;
+    if (draggedNode) { draggedNode.x = kMouse.x; draggedNode.y = kMouse.y; draggedNode.tx = kMouse.x; draggedNode.ty = kMouse.y; }
+  });
+  kc.addEventListener('mouseleave', () => { kMouse.x = -1; kMouse.y = -1; draggedNode = null; });
+  window.addEventListener('mouseup', () => { draggedNode = null; });
+
+  // ============== 60FPS WORLD ARC MAP ==============
+  // Compact minimalist continent polygon outlines [lon, lat]
+  const CONTINENTS = [
+    [[-165,65],[-140,70],[-120,68],[-95,62],[-80,45],[-70,42],[-80,25],[-95,20],[-85,10],[-105,20],[-122,38],[-135,55],[-165,65]], // N. America
+    [[-80,10],[-60,5],[-35,-6],[-40,-22],[-55,-35],[-68,-54],[-75,-45],[-80,-5],[-80,10]], // S. America
+    [[-10,36],[0,44],[5,52],[15,58],[30,68],[42,65],[38,46],[25,38],[12,44],[0,36],[-10,36]], // Europe
+    [[-17,15],[10,35],[34,31],[42,12],[50,11],[40,-15],[25,-34],[15,-25],[10,4],[-10,6],[-17,15]], // Africa
+    [[38,45],[60,68],[105,72],[145,65],[140,42],[122,30],[105,10],[90,22],[72,20],[60,25],[48,30],[38,45]], // Asia
+    [[114,-22],[130,-12],[145,-15],[153,-28],[142,-38],[115,-34],[114,-22]] // Australia
+  ];
+  let worldTick = 0;
+
+  function drawWorldMap() {
+    const canvas = $('worldCanvas');
+    const ctx = canvas.getContext('2d');
+    const dpr = window.devicePixelRatio || 1;
+    const rect = canvas.getBoundingClientRect();
+    const w = Math.max(260, Math.floor(rect.width)), h = 270;
+    if (canvas.width !== w * dpr || canvas.height !== h * dpr) { canvas.width = w * dpr; canvas.height = h * dpr; }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+
+    const proj = (lon, lat) => [((lon + 180) / 360) * w, ((90 - lat) / 180) * h];
+
+    // Subtle graticule
+    ctx.strokeStyle = '#1b0c10'; ctx.lineWidth = 0.8;
+    for (let lon = -120; lon <= 120; lon += 60) {
+      const [x] = proj(lon, 0);
+      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke();
+    }
+    for (let lat = -60; lat <= 60; lat += 30) {
+      const [, y] = proj(0, lat);
+      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
+    }
+
+    // Continents
+    ctx.fillStyle = '#160b0e'; ctx.strokeStyle = '#4c171f'; ctx.lineWidth = 1;
+    for (const poly of CONTINENTS) {
+      ctx.beginPath();
+      poly.forEach(([lon, lat], i) => {
+        const [x, y] = proj(lon, lat);
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      });
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+    }
+
+    // Host origin (approx local timezone lon)
+    const tzLon = -(new Date().getTimezoneOffset() / 60) * 15;
+    const [hx, hy] = proj(Math.max(-160, Math.min(160, tzLon)), 34);
+
+    // Aggregate active geo targets
+    const targets = new Map();
+    if (latestState && latestState.sockets) {
+      for (const sk of latestState.sockets) {
+        if (!sk.geo) continue;
+        const key = `${sk.geo.city},${sk.geo.country}`;
+        const cur = targets.get(key) || { geo: sk.geo, bytes: 0, rtt: sk.waterfall?.tcp_ms || latestState.current_point?.dns_rtt_ms || 30 };
+        cur.bytes += (sk.bytes || 1);
+        targets.set(key, cur);
+      }
+    }
+    const arcs = Array.from(targets.values()).slice(0, 14);
+    $('arcCountLbl').textContent = `${arcs.length} active arcs`;
+
+    worldTick = (worldTick + 0.008) % 1;
+    ctx.font = '9px monospace';
+
+    for (const a of arcs) {
+      const [tx, ty] = proj(a.geo.lon, a.geo.lat);
+      const mx = (hx + tx) / 2;
+      const dist = Math.hypot(tx - hx, ty - hy);
+      const my = Math.min(hy, ty) - Math.min(70, dist * 0.28);
+      const col = rttColor(a.rtt);
+
+      ctx.strokeStyle = col;
+      ctx.globalAlpha = 0.65;
+      ctx.lineWidth = Math.min(3.2, 1 + Math.log10(10 + a.bytes) * 0.35);
+      ctx.beginPath(); ctx.moveTo(hx, hy); ctx.quadraticCurveTo(mx, my, tx, ty); ctx.stroke();
+      ctx.globalAlpha = 1;
+
+      // Animated pulse dot on Bezier curve
+      const t = (worldTick + (Math.abs(a.geo.lon) % 10) * 0.1) % 1;
+      const px = (1 - t) * (1 - t) * hx + 2 * (1 - t) * t * mx + t * t * tx;
+      const py = (1 - t) * (1 - t) * hy + 2 * (1 - t) * t * my + t * t * ty;
+      ctx.fillStyle = '#fff'; ctx.shadowColor = col; ctx.shadowBlur = 7;
+      ctx.beginPath(); ctx.arc(px, py, 2.2, 0, Math.PI * 2); ctx.fill();
+      ctx.shadowBlur = 0;
+
+      // Target city pin
+      ctx.fillStyle = col;
+      ctx.beginPath(); ctx.arc(tx, ty, 3, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#e5d5d8';
+      ctx.fillText(a.geo.city, tx + 5, ty + 3);
+    }
+
+    // Local origin beacon
+    ctx.fillStyle = '#dc2626'; ctx.shadowColor = '#ef4444'; ctx.shadowBlur = 10;
+    ctx.beginPath(); ctx.arc(hx, hy, 4.5, 0, Math.PI * 2); ctx.fill();
+    ctx.shadowBlur = 0;
+  }
+
+  function animLoop() {
+    stepKinetic();
+    drawWorldMap();
+    requestAnimationFrame(animLoop);
+  }
+  requestAnimationFrame(animLoop);
+
+  // ============== TABLES & DRAWERS ==============
+  function renderReplayFlows(pt) {
+    $('flowsTitle').textContent = `HISTORICAL FLOWS SNAPSHOT @ ${(pt.timestamp || '').slice(11, 19)} (REPLAY MODE)`;
+    const list = pt.top_flows || [];
+    $('flowCount').textContent = `${pt.active_flows || list.length} flows`;
+    $('flowsTbody').innerHTML = list.length
+      ? list.map(f => `<tr>
+          <td>${esc(f.process)}</td><td style="color:var(--red-bright)">${esc(f.protocol)}</td>
+          <td>--</td><td style="color:var(--muted)">${esc(f.remote)}</td>
+          <td style="color:var(--ember)">${esc(f.domain || '--')}</td>
+          <td>--</td><td>--</td><td>${fmtBytes(f.bytes)}</td><td>ESTABLISHED</td>
+        </tr>`).join('')
+      : '<tr><td colspan="9" style="color:var(--muted);text-align:center;padding:14px;">No flow snapshot stored at this timestamp</td></tr>';
+  }
+
+  function renderFlows(sockets) {
+    if (replayMode) return;
+    const q = $('flowFilter').value.trim().toLowerCase();
+    let list = (sockets || []).slice();
+    if (q) {
+      list = list.filter(s => {
+        const g = s.geo ? `${s.geo.asn} ${s.geo.org} ${s.geo.city} ${s.geo.country}` : '';
+        return `${s.process_name} ${s.pid||''} ${s.l7_protocol} ${s.remote_ip}:${s.remote_port} ${s.sni_or_domain||''} ${g} ${s.state}`.toLowerCase().includes(q);
+      });
+    }
+    $('flowCount').textContent = `${list.length} flows`;
+    const tbody = $('flowsTbody');
+    if (!list.length) {
+      tbody.innerHTML = '<tr><td colspan="9" style="color:var(--muted);text-align:center;padding:14px;">No matching active flows</td></tr>';
+      return;
+    }
+    tbody.innerHTML = list.slice(0, 120).map(s => {
+      const proc = s.pid ? `${esc(s.process_name)} <span style="color:var(--muted)">(${s.pid})</span>` : esc(s.process_name);
+      const geoStr = s.geo ? `<span style="color:var(--red-bright)">${esc(s.geo.asn)}</span> ${esc(s.geo.city)}, ${esc(s.geo.country)}` : '--';
+      const wf = s.waterfall;
+      const wfStr = wf && (wf.dns_ms || wf.tcp_ms || wf.tls_ms)
+        ? `<span style="color:var(--gold)">${fmtMs(wf.dns_ms)}</span> | <span style="color:var(--ember)">${fmtMs(wf.tcp_ms)}</span> | <span style="color:var(--red-bright)">${fmtMs(wf.tls_ms)}</span>`
+        : '<span style="color:var(--muted)">--</span>';
+      return `<tr data-inode="${s.inode}">
+        <td>${proc}</td>
+        <td style="color:var(--red-bright)">${esc(s.l7_protocol)}</td>
+        <td>${s.local_port}</td>
+        <td style="color:var(--muted)">${esc(s.remote_ip)}:${s.remote_port}</td>
+        <td style="color:var(--ember)">${esc(s.sni_or_domain || '--')}</td>
+        <td>${geoStr}</td>
+        <td>${wfStr}</td>
+        <td>${fmtBytes(s.bytes)}</td>
+        <td style="color:${s.state==='ESTABLISHED'?'#fff':'var(--muted)'}">${esc(s.state)}</td>
+      </tr>`;
+    }).join('');
+  }
+
+  function openFlowDrawer(inode) {
+    if (!latestState) return;
+    const f = (latestState.sockets || []).find(s => String(s.inode) === String(inode));
+    if (!f) return;
+    $('drawerTitle').textContent = `Flow: ${f.remote_ip}:${f.remote_port}`;
+    $('drawerPcapBtn').href = `/api/export.pcap?ip=${encodeURIComponent(f.remote_ip)}`;
+    const wf = f.waterfall || {};
+    const d = wf.dns_ms || 0, t = wf.tcp_ms || 0, l = wf.tls_ms || 0;
+    const tot = d + t + l;
+    const barHtml = tot > 0
+      ? `<div class="wf-bar">
+          <div style="width:${(d/tot*100).toFixed(1)}%;background:var(--gold)"></div>
+          <div style="width:${(t/tot*100).toFixed(1)}%;background:var(--ember)"></div>
+          <div style="width:${(l/tot*100).toFixed(1)}%;background:var(--red)"></div>
+        </div>`
+      : '<div style="color:var(--muted);margin:6px 0;">Awaiting new handshake packets (requires CAP_NET_RAW)</div>';
+    $('drawerContent').innerHTML = `
+      <div class="kv-grid">
+        <div class="k">Process (PID)</div><div><strong>${esc(f.process_name)}</strong> (${f.pid || '--'})</div>
+        <div class="k">Binary Path</div><div style="color:var(--ember);word-break:break-all;">${esc(f.process_path || 'Unavailable')}</div>
+        <div class="k">Protocol / ALPN</div><div>${esc(f.proto)} · ${esc(f.l7_protocol)} ${wf.alpn ? '('+esc(wf.alpn)+')' : ''}</div>
+        <div class="k">SNI / Domain</div><div style="color:var(--red-bright)">${esc(f.sni_or_domain || '--')}</div>
+        <div class="k">ASN / Org</div><div>${f.geo ? `${esc(f.geo.asn)} — ${esc(f.geo.org)}` : 'Local / Private'}</div>
+        <div class="k">GeoIP City</div><div>${f.geo ? `${esc(f.geo.city)}, ${esc(f.geo.country)} (${f.geo.lat.toFixed(3)}, ${f.geo.lon.toFixed(3)})` : '--'}</div>
+        <div class="k">Traffic</div><div>${fmtBytes(f.bytes)} / ${f.packets} pkts (${esc(f.state)})</div>
+      </div>
+      <div style="margin-top:12px;">
+        <div style="color:var(--red-bright);font-weight:700;font-size:11px;">CONNECTION LATENCY WATERFALL (DNS | TCP/QUIC | TLS)</div>
+        ${barHtml}
+        <div style="display:flex;gap:14px;font-size:11.5px;margin-top:4px;">
+          <span><strong style="color:var(--gold)">DNS:</strong> ${fmtMs(wf.dns_ms)}</span>
+          <span><strong style="color:var(--ember)">TCP/QUIC:</strong> ${fmtMs(wf.tcp_ms)}</span>
+          <span><strong style="color:var(--red-bright)">TLS:</strong> ${fmtMs(wf.tls_ms)}</span>
+          <span><strong>Total:</strong> ${tot > 0 ? tot.toFixed(1) + 'ms' : '--'}</span>
+        </div>
+      </div>
+    `;
+    $('drawerBackdrop').classList.add('open');
+  }
+
+  function renderHosts(hosts) {
+    const q = $('hostFilter').value.trim().toLowerCase();
+    let list = (hosts || []).slice();
+    if (q) {
+      list = list.filter(h => `${h.ip} ${h.mac||''} ${h.vendor||''} ${h.hostname||''} ${h.device_type||''} ${(h.ports||[]).map(p=>p.port).join(' ')}`.toLowerCase().includes(q));
+    }
+    if (hostSort === 'ip') list.sort((a, b) => ipToNum(a.ip) - ipToNum(b.ip));
+    else list.sort((a, b) => (b.last_seen || '').localeCompare(a.last_seen || ''));
+    $('hostCount').textContent = `${list.length} hosts`;
+    $('hostsTbody').innerHTML = list.length ? list.map(h => `
+      <tr data-ip="${esc(h.ip)}">
+        <td><strong>${esc(h.ip)}</strong>${h.is_gateway?' <span style="color:var(--ember)">[GW]</span>':''}${h.is_local?' <span style="color:var(--red-bright)">[ME]</span>':''}</td>
+        <td style="color:var(--muted)">${esc(h.mac || '--')}</td>
+        <td>${esc(h.vendor || 'Unknown')}</td>
+        <td>${esc(h.hostname || '')} ${h.device_type ? `<span class="tag tag-os">${esc(h.device_type)}</span>` : (h.hostname ? '' : '--')}</td>
+        <td>${(h.ports||[]).slice(0,5).map(p=>`<span class="tag">${p.port}/${esc(p.service)}</span>`).join('') || '--'}</td>
+        <td>${fmtMs(h.rtt_ms)}</td>
+        <td>${esc(h.status)}</td>
+      </tr>`).join('')
+      : '<tr><td colspan="7" style="color:var(--muted);text-align:center;padding:14px;">No matching hosts</td></tr>';
+  }
+
+  function openHostDrawer(ip) {
+    if (!latestState) return;
+    const h = (latestState.hosts || []).find(x => x.ip === ip);
+    if (!h) return;
+    $('drawerTitle').textContent = `Host: ${h.ip}`;
+    $('drawerPcapBtn').href = `/api/export.pcap?ip=${encodeURIComponent(h.ip)}`;
+    const portsHtml = (h.ports || []).length
+      ? h.ports.map(p => `<div class="banner-card"><strong style="color:var(--ember)">${p.port}/tcp (${esc(p.service)})</strong><pre>${esc(p.banner || 'No banner')}</pre></div>`).join('')
+      : '<div style="color:var(--muted)">No open ports detected.</div>';
+    $('drawerContent').innerHTML = `
+      <div class="kv-grid">
+        <div class="k">IP / MAC</div><div>${esc(h.ip)} · ${esc(h.mac || '--')}</div>
+        <div class="k">Vendor</div><div>${esc(h.vendor || 'Unknown')}</div>
+        <div class="k">Hostname / OS</div><div>${esc(h.hostname || '--')} · <span style="color:var(--ember)">${esc(h.device_type || '--')}</span></div>
+        <div class="k">RTT / Status</div><div>${fmtMs(h.rtt_ms)} · ${esc(h.status)}</div>
+      </div>
+      <div style="margin-top:12px;"><div style="color:var(--red-bright);font-weight:700;font-size:11px;margin-bottom:6px;">OPEN PORTS &amp; BANNERS</div>${portsHtml}</div>
+      <div style="margin-top:10px;"><div style="color:var(--red-bright);font-weight:700;font-size:11px;margin-bottom:6px;">DHCP / mDNS / SSDP METADATA</div>${(h.metadata||[]).map(m=>`<div style="color:var(--muted)">• ${esc(m)}</div>`).join('') || '<div style="color:var(--muted)">None</div>'}</div>
+    `;
+    $('drawerBackdrop').classList.add('open');
+  }
+
+  function applyPointKpis(pt) {
+    $('hdrRx').textContent = `${(pt.rx_mbps || 0).toFixed(2)}M`;
+    $('hdrTx').textContent = `${(pt.tx_mbps || 0).toFixed(2)}M`;
+    $('kpiRx').textContent = `${(pt.rx_mbps || 0).toFixed(2)} Mbps`;
+    $('kpiTx').textContent = `${(pt.tx_mbps || 0).toFixed(2)} Mbps`;
+    $('kpiRxPps').textContent = Math.round(pt.rx_pps || 0);
+    $('kpiTxPps').textContent = Math.round(pt.tx_pps || 0);
+    $('kpiGw').textContent = `${fmtMs(pt.gateway_rtt_ms)} / ${fmtMs(pt.gateway_jitter_ms)}`;
+    $('kpiDns').textContent = fmtMs(pt.dns_rtt_ms);
+    $('kpiRetrans').textContent = `${latestState?.tcp_retrans_total || 0} (+${pt.tcp_retrans || 0}/s)`;
+  }
+
+  function renderState(s) {
+    latestState = s;
+    const net = s.network || {};
+    $('hdrIface').textContent = net.interface || '--';
+    $('hdrCidr').textContent = net.cidr || '--';
+    $('hdrGw').textContent = net.gateway_ip ? `${net.gateway_ip} (${fmtMs(s.wan?.gateway_rtt_ms)})` : '--';
+
+    const wanStatus = (s.wan?.status || 'OFFLINE').toUpperCase();
+    const wanEl = $('hdrWan');
+    wanEl.textContent = `WAN: ${wanStatus}`;
+    wanEl.className = 'pill ' + wanStatus.toLowerCase();
+
+    const pcapMb = ((s.pcap_stats?.bytes_buffered || 0) / 1048576).toFixed(1);
+    $('hdrPcap').textContent = `PCAP: ${pcapMb} MB (${s.pcap_stats?.packets_buffered || 0}p)`;
+
+    renderProtocols(s.protocols);
+    renderWifi(s.wifi);
+    syncKineticGraph(s);
+    renderHosts(s.hosts || []);
+
+    if (!replayMode) {
+      applyPointKpis(s.current_point || {});
+      renderFlows(s.sockets || []);
+    }
+    redrawTimelines();
+  }
+
+  document.querySelectorAll('[data-res]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      activeRes = btn.getAttribute('data-res');
+      document.querySelectorAll('[data-res]').forEach(b => b.classList.toggle('active', b === btn));
+      if (replayMode) exitReplay(); else redrawTimelines();
+    });
+  });
+
+  bindTimeline('tpCanvas', (i) => { tpHoverIdx = i; });
+  bindTimeline('latCanvas', (i) => { latHoverIdx = i; });
+
+  $('flowFilter').addEventListener('input', () => { if (latestState) renderFlows(latestState.sockets || []); });
+  $('hostFilter').addEventListener('input', () => { if (latestState) renderHosts(latestState.hosts || []); });
+  $('sortHostsBtn').addEventListener('click', () => {
+    hostSort = hostSort === 'ip' ? 'activity' : 'ip';
+    $('sortHostsBtn').textContent = hostSort === 'ip' ? 'Sort: IP' : 'Sort: Activity';
+    if (latestState) renderHosts(latestState.hosts || []);
+  });
+  $('flowsTbody').addEventListener('click', (e) => {
+    const tr = e.target.closest('tr[data-inode]');
+    if (tr) openFlowDrawer(tr.getAttribute('data-inode'));
+  });
+  $('hostsTbody').addEventListener('click', (e) => {
+    const tr = e.target.closest('tr[data-ip]');
+    if (tr) openHostDrawer(tr.getAttribute('data-ip'));
+  });
+  $('closeDrawerBtn').addEventListener('click', () => $('drawerBackdrop').classList.remove('open'));
+  $('drawerBackdrop').addEventListener('click', (e) => { if (e.target === $('drawerBackdrop')) $('drawerBackdrop').classList.remove('open'); });
+  $('rescanBtn').addEventListener('click', () => { if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ action: 'rescan' })); });
+
+  async function fetchSnap() { try { const r = await fetch('/api/state'); if (r.ok) renderState(await r.json()); } catch (_) {} }
+  function connectWs() {
+    const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    ws = new WebSocket(`${proto}//${location.host}/ws`);
+    ws.onopen = () => { $('wsDot').className = 'pulse'; };
+    ws.onmessage = (ev) => { try { renderState(JSON.parse(ev.data)); } catch (_) {} };
+    ws.onclose = () => { $('wsDot').className = 'pulse offline'; setTimeout(connectWs, 2500); };
+    ws.onerror = () => ws.close();
+  }
+  fetchSnap();
+  connectWs();
+})();
+</script>
+</body>
+</html>

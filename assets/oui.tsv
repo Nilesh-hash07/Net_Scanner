@@ -1,0 +1,234 @@
+# Compact offline IEEE OUI vendor table (PREFIX<TAB>VENDOR)
+00:00:0C	Cisco
+00:01:42	Cisco
+00:03:93	Apple
+00:05:02	Apple
+00:0A:95	Apple
+00:0C:29	VMware
+00:0D:3A	Microsoft
+00:0E:C6	ASIX Electronics
+00:0F:B5	Netgear
+00:11:32	Synology
+00:14:22	Dell
+00:15:5D	Microsoft Hyper-V
+00:16:3E	Xen Virtual
+00:17:88	Philips Hue
+00:18:E7	Cameo / D-Link
+00:1A:11	Google
+00:1B:21	Intel
+00:1B:63	Apple
+00:1C:42	Parallels
+00:1D:0F	TP-Link
+00:1E:58	D-Link
+00:1F:F3	Apple
+00:21:5C	Intel
+00:22:48	Microsoft
+00:23:12	Apple
+00:24:D7	Intel
+00:25:00	Apple
+00:25:90	Super Micro
+00:26:BB	Apple
+00:50:56	VMware
+00:50:B6	Good Way / USB NIC
+00:50:F2	Microsoft
+00:E0:4C	Realtek
+00:E0:4D	Internet Initiative
+02:42:AC	Docker Container
+04:0C:CE	Apple
+04:18:D6	Ubiquiti
+04:D4:C4	ASUSTek
+08:00:27	Oracle VirtualBox
+08:3E:8E	Hon Hai / Foxconn
+08:66:98	Apple
+08:9E:01	Quanta / Lenovo
+0C:4D:E9	Apple
+0C:80:63	TP-Link
+0C:9D:92	ASUSTek
+10:0B:A9	Intel
+10:62:E5	HP
+10:7B:44	ASUSTek
+10:DD:B1	Apple
+14:10:9F	Apple
+14:91:82	Belkin
+14:CC:20	TP-Link
+14:DD:A9	ASUSTek
+18:31:BF	ASUSTek
+18:65:90	Apple
+18:E8:29	Ubiquiti
+18:FE:34	Espressif (ESP8266/32)
+1C:1B:0D	Gigabyte
+1C:69:7A	Elitegroup / NUC
+1C:87:2C	ASUSTek
+20:47:47	Dell
+20:C9:D0	Apple
+24:0A:C4	Espressif (ESP32)
+24:4B:FE	ASUSTek
+24:5E:BE	QNAP
+24:62:AB	Espressif (ESP32)
+24:6F:28	Espressif (ESP32)
+24:A4:3C	Ubiquiti
+24:F5:AA	Samsung
+28:6A:BA	Apple
+28:CD:C1	Raspberry Pi
+28:CF:E9	Apple
+2C:3A:E8	Espressif (ESP8266)
+2C:54:91	Microsoft
+2C:CF:67	Raspberry Pi 5
+2C:F0:5D	Micro-Star (MSI)
+30:AE:A4	Espressif (ESP32)
+30:B5:C2	TP-Link
+34:08:BC	Apple
+34:36:3B	Apple
+34:97:F6	ASUSTek
+38:C9:86	Apple
+38:F9:D3	Apple
+3C:07:54	Apple
+3C:15:C2	Apple
+3C:22:FB	Apple
+3C:5A:B4	Google
+3C:61:05	Espressif (ESP32)
+3C:71:BF	Espressif (ESP32)
+3C:84:6A	TP-Link
+3C:97:0E	Wistron / Lenovo
+40:6C:8F	Apple
+40:8D:5C	Gigabyte
+40:9F:38	AzureWave
+40:B0:76	ASUSTek
+44:17:93	Espressif (ESP32)
+44:38:39	Cumulus Networks
+44:D9:E7	Ubiquiti
+48:2C:A0	Xiaomi
+48:5B:39	ASUSTek
+48:A4:72	Intel
+4C:32:75	Apple
+4C:5E:0C	MikroTik
+4C:CC:6A	Micro-Star (MSI)
+50:02:91	Espressif (ESP32)
+50:46:5D	ASUSTek
+50:C7:BF	TP-Link
+50:E5:49	Gigabyte
+52:54:00	QEMU / KVM
+54:27:1E	AzureWave
+54:60:09	Google Chromecast
+54:B2:03	Pegatron / Intel
+54:E1:AD	LCFC / Lenovo
+58:2D:34	Xiaomi
+58:55:CA	Apple
+58:EF:68	Belkin
+5C:CF:7F	Espressif (ESP8266)
+60:01:94	Espressif (ESP8266)
+60:30:D4	Apple
+60:45:CB	ASUSTek
+60:A4:4C	ASUSTek
+60:E3:27	TP-Link
+64:16:66	Google Nest
+64:51:06	HP
+64:70:02	TP-Link
+68:5B:35	Apple
+68:C6:3A	Espressif (ESP8266)
+68:FF:7B	TP-Link
+6C:40:08	Apple
+6C:5A:B0	TP-Link
+70:4D:7B	ASUSTek
+70:56:81	Apple
+70:85:C2	ASRock
+70:8B:CD	ASUSTek
+70:B3:D5	IEEE / Embedded
+74:AC:B9	Ubiquiti
+74:DA:38	Edimax
+78:28:CA	Sonos
+78:4F:43	Apple
+78:8A:20	Ubiquiti
+7C:9E:BD	Espressif (ESP32)
+7C:D1:C3	Apple
+80:7D:3A	Espressif (ESP32)
+80:EA:96	Apple
+84:0D:8E	Espressif (ESP32)
+84:16:F9	TP-Link
+84:38:35	Apple
+84:CC:A8	Espressif (ESP32)
+84:F3:EB	Espressif (ESP8266)
+88:66:A5	Apple
+88:71:B1	ARRIS
+88:D7:F6	ASUSTek
+8C:85:90	Apple
+8C:AA:B5	Espressif (ESP32)
+90:2B:34	Gigabyte
+90:72:40	Apple
+90:9A:4A	TP-Link
+90:E2:BA	Intel
+94:B9:7E	Espressif (ESP32)
+94:DE:80	Gigabyte
+98:01:A7	Apple
+98:5A:EB	Apple
+98:DA:C4	TP-Link
+98:F4:AB	Espressif (ESP32)
+9C:20:7B	Apple
+9C:5C:8E	ASUSTek
+9C:9C:1F	Espressif (ESP32)
+A0:20:A6	Espressif (ESP8266)
+A0:36:9F	Intel
+A0:99:9B	Apple
+A4:5E:60	Apple
+A4:77:33	Google Chromecast
+A4:83:E7	Apple
+A4:CF:12	Espressif (ESP32)
+A8:20:66	Apple
+A8:5E:45	ASUSTek
+A8:66:7F	Apple
+AC:1F:6B	Super Micro
+AC:67:B2	Espressif (ESP32)
+AC:87:A3	Apple
+AC:BC:32	Apple
+B0:6E:BF	ASUSTek
+B0:BE:76	TP-Link
+B4:2E:99	Gigabyte
+B4:E6:2D	Espressif (ESP32)
+B4:FB:E4	Ubiquiti
+B8:27:EB	Raspberry Pi
+B8:AE:ED	Elitegroup / NUC
+B8:E8:56	Apple
+BC:24:11	Proxmox VE
+BC:5F:F4	ASRock
+BC:DD:C2	Espressif (ESP32)
+C0:25:E9	TP-Link
+C0:49:EF	Espressif (ESP32)
+C4:4F:33	Espressif (ESP32)
+C4:6E:1F	TP-Link
+C4:AD:34	MikroTik
+C8:2B:96	Espressif (ESP32)
+C8:69:CD	Apple
+C8:D7:19	Cisco / Linksys
+CC:2D:E0	MikroTik
+CC:50:E3	Espressif (ESP32)
+D0:03:4B	Apple
+D0:50:99	ASRock
+D0:73:D5	LIFX
+D4:3D:7E	Micro-Star (MSI)
+D4:6E:0E	TP-Link
+D4:CA:6D	MikroTik
+D8:3A:DD	Raspberry Pi
+D8:50:E6	ASUSTek
+D8:BF:C0	Espressif (ESP8266)
+DC:4F:22	Espressif (ESP8266)
+DC:A6:32	Raspberry Pi 4
+DC:A9:04	Apple
+E0:63:DA	Ubiquiti
+E0:D5:5E	Gigabyte
+E4:5F:01	Raspberry Pi 4
+E4:8D:8C	MikroTik
+E8:4E:06	EDUP
+E8:9F:80	Ubiquiti
+EC:08:6B	TP-Link
+EC:FA:BC	Espressif (ESP8266)
+F0:18:98	Apple
+F0:2F:74	ASUSTek
+F0:9F:C2	Ubiquiti
+F4:0F:24	Apple
+F4:5C:89	Apple
+F4:CF:A2	Espressif (ESP8266)
+F4:F2:6D	TP-Link
+F8:1A:67	TP-Link
+F8:32:E4	ASUSTek
+FC:EC:DA	Ubiquiti
+FC:F5:C4	Espressif (ESP32)
