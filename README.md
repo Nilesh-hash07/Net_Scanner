@@ -9,12 +9,13 @@
 [![TUI](https://img.shields.io/badge/TUI-Ratatui_Braille-18181b?style=for-the-badge)](#terminal-tui-guide)
 [![Web HUD](https://img.shields.io/badge/Web_HUD-Axum_%2B_WebSockets-991b1b?style=for-the-badge)](#embedded-web-hud--api-reference)
 [![Single Binary](https://img.shields.io/badge/Deploy-Single_Self--Contained_Binary-16a34a?style=for-the-badge)](#build--installation)
+[![License](https://img.shields.io/badge/License-MIT%20%2F%20Apache--2.0-3b82f6?style=for-the-badge)](#license)
 
 *Combines a high-resolution Obsidian & Crimson Braille TUI (`ratatui`) and an embedded 60fps Canvas WebSocket dashboard (`axum`) into one self-contained Rust binary — featuring live L2–L7 packet dissection, QUIC/TLS SNI & ALPN waterfalls, `/proc` PID socket attribution, `nl80211` Wi-Fi RF telemetry, offline GeoIP/ASN maps, and a 16 MB flight-recorder PCAP ring buffer.*
 
 <br />
 
-[Features](#key-capabilities) · [Architecture](#system-architecture) · [Privileges](#privilege-tiers--graceful-degradation) · [Quick Start](#quick-start) · [TUI Guide](#terminal-tui-guide) · [Web HUD & API](#embedded-web-hud--api-reference) · [Internals](#technical-internals--resource-bounds)
+[Features](#key-capabilities) · [Architecture](#system-architecture) · [Privileges](#privilege-tiers--graceful-degradation) · [Quick Start](#quick-start) · [TUI Guide](#terminal-tui-guide) · [Web HUD & API](#embedded-web-hud--api-reference) · [Internals](#technical-internals--resource-bounds) · [License](#license)
 
 </div>
 
@@ -375,6 +376,8 @@ Every long-lived collection in `netscan-hud` enforces strict upper bounds so mem
 Net_Scanner/
 ├── Cargo.toml                  # Crate metadata, dependencies & LTO/stripped release profile
 ├── Cargo.lock                  # Reproducible dependency lockfile
+├── LICENSE-APACHE              # Apache License 2.0
+├── LICENSE-MIT                 # MIT License
 ├── assets/
 │   ├── index.html              # Embedded single-file Obsidian/Crimson Canvas Web HUD
 │   ├── geo_asn.tsv.zst         # Embedded Zstd-compressed offline IPv4 GeoIP/ASN dataset
@@ -405,3 +408,14 @@ Net_Scanner/
 ## Responsible Use
 
 > **Important:** `netscan-hud` includes active ARP sweeping, multicast probing, TCP port/banner scanning, and raw packet capture capabilities. Only run active scanning or packet capture on networks and hosts you own or have explicit authorization to monitor. Use `--no-active-scan` when strictly passive observation is required.
+
+---
+
+## License
+
+Dual-licensed under either of:
+
+- **Apache License, Version 2.0** ([LICENSE-APACHE](LICENSE-APACHE) or http://www.apache.org/licenses/LICENSE-2.0)
+- **MIT License** ([LICENSE-MIT](LICENSE-MIT) or http://opensource.org/licenses/MIT)
+
+at your option. Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in this work by you, as defined in the Apache-2.0 license, shall be dual-licensed as above, without any additional terms or conditions.
