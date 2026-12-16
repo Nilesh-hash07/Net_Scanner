@@ -1,8 +1,13 @@
 pub mod discovery;
+pub mod dissector;
+pub mod dns_proxy;
 pub mod geo_asn;
+pub mod ipfix;
 pub mod pcap_ring;
 pub mod proc_sockets;
+pub mod registry;
 pub mod scanner;
 pub mod sniffer;
+pub mod snmp;
 pub mod telemetry;
 pub mod wifi;

@@ -128,13 +128,7 @@ pub fn detect_network(override_iface: Option<&str>) -> Option<NetworkInfo> {
         "N/A".to_string()
     };
 
-    let gateway_ip = default_route.and_then(|(def_name, gw)| {
-        if override_iface.is_none() || override_iface == Some(def_name.as_str()) {
-            Some(gw)
-        } else {
-            Some(gw)
-        }
-    });
+    let gateway_ip = default_route.map(|(_, gw)| gw);
 
     Some(NetworkInfo {
         interface: iface.name,
@@ -249,7 +243,7 @@ pub async fn run_discovery_loop(
                 // Collect active hosts for async port & banner probing
                 let active_ips: Vec<Ipv4Addr> = {
                     let guard = state.read().await;
-                    guard.hosts.keys().copied().collect()
+                    guard.active_ipv4_hosts()
                 };
                 scanner::scan_hosts_batch(state.clone(), active_ips).await;
             }
@@ -264,12 +258,24 @@ pub async fn run_discovery_loop(
             guard.mark_stale_hosts(180);
         }
 
-        tokio::select! {
-            _ = sleep(Duration::from_secs(30)) => {}
-            _ = rescan_notify.notified() => {
-                let mut guard = state.write().await;
-                guard.push_event(EventSeverity::Info, "SCAN", "Manual subnet sweep triggered");
+        // Between full 30s sweeps, periodically re-read /proc/net/arp every 5s so
+        // new LAN IPs seen in Sophos IPFIX flows map deterministically to MACs.
+        let mut triggered = false;
+        for _ in 0..6 {
+            tokio::select! {
+                _ = sleep(Duration::from_secs(5)) => {
+                    ingest_proc_arp(&state).await;
+                }
+                _ = rescan_notify.notified() => {
+                    let mut guard = state.write().await;
+                    guard.push_event(EventSeverity::Info, "SCAN", "Manual subnet sweep triggered");
+                    triggered = true;
+                    break;
+                }
             }
+        }
+        if triggered {
+            continue;
         }
     }
 }

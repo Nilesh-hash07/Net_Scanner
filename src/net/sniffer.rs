@@ -1,6 +1,7 @@
 use crate::net::discovery::lookup_vendor;
+use crate::net::dissector::{QuicInitialDecryptor, TcpClientHelloReassembler};
 use crate::net::pcap_ring::PcapRing;
-use crate::state::AppState;
+use crate::state::{AppState, ProtocolCounters};
 use etherparse::{LinkSlice, NetSlice, SlicedPacket, TransportSlice};
 use pnet::datalink::{self, Channel, Config};
 use pnet::packet::arp::ArpPacket;
@@ -15,6 +16,8 @@ struct HandshakeTrackers {
     syn_times: HashMap<(u16, IpAddr, u16), Instant>,
     quic_init_times: HashMap<(u16, IpAddr, u16), Instant>,
     tls_ch_times: HashMap<(u16, IpAddr, u16), Instant>,
+    tcp_reasm: TcpClientHelloReassembler,
+    quic_dec: QuicInitialDecryptor,
 }
 
 impl HandshakeTrackers {
@@ -24,6 +27,8 @@ impl HandshakeTrackers {
             syn_times: HashMap::new(),
             quic_init_times: HashMap::new(),
             tls_ch_times: HashMap::new(),
+            tcp_reasm: TcpClientHelloReassembler::new(),
+            quic_dec: QuicInitialDecryptor::new(),
         }
     }
 
@@ -34,6 +39,8 @@ impl HandshakeTrackers {
         self.syn_times.retain(|_, t| now.duration_since(*t) < cutoff);
         self.quic_init_times.retain(|_, t| now.duration_since(*t) < cutoff);
         self.tls_ch_times.retain(|_, t| now.duration_since(*t) < cutoff);
+        self.tcp_reasm.prune();
+        self.quic_dec.prune();
     }
 }
 
@@ -49,6 +56,9 @@ pub fn spawn_raw_sniffer(
 
     std::thread::spawn(move || {
         let mut last_sync = Instant::now();
+        let mut last_proto_flush = Instant::now();
+        let mut proto_batch = ProtocolCounters::default();
+        let mut proto_batch_pkts: u32 = 0;
         let mut trackers = HandshakeTrackers::new();
 
         loop {
@@ -79,20 +89,42 @@ pub fn spawn_raw_sniffer(
                     ring.push(frame);
                 }
 
+                dissect_frame(
+                    frame,
+                    local_ip,
+                    &mut trackers,
+                    &mut proto_batch,
+                    &state,
+                    &rt,
+                );
+                proto_batch_pkts = proto_batch_pkts.saturating_add(1);
+
+                // Flush L7 protocol counters reliably every 150ms or 64 packets (zero try_write drops)
+                if proto_batch_pkts >= 64 || last_proto_flush.elapsed() >= Duration::from_millis(150) {
+                    if proto_batch.total_bytes() > 0 {
+                        let flush = std::mem::take(&mut proto_batch);
+                        rt.block_on(async {
+                            let mut guard = state.write().await;
+                            guard.protocols.merge(&flush);
+                        });
+                    }
+                    proto_batch_pkts = 0;
+                    last_proto_flush = Instant::now();
+                }
+
                 if last_sync.elapsed() >= Duration::from_secs(1) {
                     last_sync = Instant::now();
                     trackers.prune();
                     if let Ok(ring) = pcap_ring.read() {
                         let (pkts, bytes, cap) = ring.stats();
-                        if let Ok(mut guard) = state.try_write() {
+                        rt.block_on(async {
+                            let mut guard = state.write().await;
                             guard.pcap_stats.packets_buffered = pkts;
                             guard.pcap_stats.bytes_buffered = bytes;
                             guard.pcap_stats.capacity_bytes = cap;
-                        }
+                        });
                     }
                 }
-
-                dissect_frame(frame, local_ip, &mut trackers, &state, &rt);
             }
         }
     });
@@ -102,6 +134,7 @@ fn dissect_frame(
     frame: &[u8],
     local_ip: Option<IpAddr>,
     trackers: &mut HandshakeTrackers,
+    proto_batch: &mut ProtocolCounters,
     state: &Arc<RwLock<AppState>>,
     rt: &tokio::runtime::Handle,
 ) {
@@ -160,30 +193,11 @@ fn dissect_frame(
             let is_outbound = local_ip.map(|l| src_ip == l).unwrap_or(false);
             let is_inbound = local_ip.map(|l| dst_ip == l).unwrap_or(false);
 
-            // Classify L7 protocol for stacked breakdown gauge
+            // Classify L7 protocol into lock-free local batch (flushed every 150ms)
             let is_ssh = sp == 22 || dp == 22 || payload.starts_with(b"SSH-");
-            let is_dns = sp == 53 || dp == 53;
-            let is_tls = sp == 443
-                || dp == 443
-                || sp == 8443
-                || dp == 8443
-                || (payload.len() >= 5 && payload[0] == 0x16 && payload[1] == 0x03);
+            proto_batch.record_classified(6, sp, dp, frame_len, 1, Some(payload));
 
             if let Ok(mut guard) = state.try_write() {
-                if is_ssh {
-                    guard.protocols.ssh_bytes += frame_len;
-                    guard.protocols.ssh_pkts += 1;
-                } else if is_dns {
-                    guard.protocols.dns_bytes += frame_len;
-                    guard.protocols.dns_pkts += 1;
-                } else if is_tls {
-                    guard.protocols.tls_bytes += frame_len;
-                    guard.protocols.tls_pkts += 1;
-                } else {
-                    guard.protocols.other_bytes += frame_len;
-                    guard.protocols.other_pkts += 1;
-                }
-
                 if is_outbound {
                     guard.record_flow_packet(sp, dst_ip, dp, frame_len);
                 } else if is_inbound {
@@ -204,31 +218,47 @@ fn dissect_frame(
                 }
             }
 
-            // TLS ClientHello (SNI + ALPN + start timer) & ServerHello (end timer)
-            if payload.len() >= 6 && payload[0] == 0x16 && payload[1] == 0x03 {
-                let hs_type = payload[5];
-                if hs_type == 0x01 && is_outbound {
-                    let key = (sp, dst_ip, dp);
+            // TLS ClientHello (multi-segment PQ reassembly for SNI + ALPN) & ServerHello timer
+            if is_outbound && !payload.is_empty() {
+                let key = (sp, dst_ip, dp);
+                if payload.len() >= 6
+                    && payload[0] == 0x16
+                    && payload[1] == 0x03
+                    && payload[5] == 0x01
+                {
                     trackers.tls_ch_times.insert(key, now);
-                    let (sni, alpn) = extract_tls_client_hello(payload);
-                    let proto_lbl = match alpn.as_deref() {
+                }
+                if let Some(ch_info) = trackers.tcp_reasm.feed(
+                    src_ip,
+                    sp,
+                    dst_ip,
+                    dp,
+                    tcp.sequence_number(),
+                    payload,
+                ) {
+                    let proto_lbl = match ch_info.alpn.as_deref() {
                         Some(a) => format!("TLS/{}", a),
                         None => "TLS".to_string(),
                     };
                     rt.block_on(async {
                         let mut guard = state.write().await;
-                        if let Some(host) = sni {
+                        if let Some(host) = ch_info.sni {
                             guard.insert_sni(dst_ip, dp, host);
                         }
-                        guard.update_waterfall(key, None, None, alpn, Some(&proto_lbl));
+                        guard.update_waterfall(key, None, None, ch_info.alpn, Some(&proto_lbl));
                     });
-                } else if hs_type == 0x02 && is_inbound {
-                    let key = (dp, src_ip, sp);
-                    if let Some(t0) = trackers.tls_ch_times.remove(&key) {
-                        let tls_ms = now.duration_since(t0).as_secs_f64() * 1000.0;
-                        if let Ok(mut guard) = state.try_write() {
-                            guard.update_waterfall(key, None, Some(tls_ms), None, None);
-                        }
+                }
+            } else if is_inbound
+                && payload.len() >= 6
+                && payload[0] == 0x16
+                && payload[1] == 0x03
+                && payload[5] == 0x02
+            {
+                let key = (dp, src_ip, sp);
+                if let Some(t0) = trackers.tls_ch_times.remove(&key) {
+                    let tls_ms = now.duration_since(t0).as_secs_f64() * 1000.0;
+                    if let Ok(mut guard) = state.try_write() {
+                        guard.update_waterfall(key, None, Some(tls_ms), None, None);
                     }
                 }
             } else if is_ssh && (is_outbound || is_inbound) {
@@ -253,21 +283,9 @@ fn dissect_frame(
             let is_dns = sp == 53 || dp == 53;
             let is_mdns = sp == 5353 || dp == 5353;
 
-            if let Ok(mut guard) = state.try_write() {
-                if is_quic {
-                    guard.protocols.quic_bytes += frame_len;
-                    guard.protocols.quic_pkts += 1;
-                } else if is_dns {
-                    guard.protocols.dns_bytes += frame_len;
-                    guard.protocols.dns_pkts += 1;
-                } else if is_mdns {
-                    guard.protocols.mdns_bytes += frame_len;
-                    guard.protocols.mdns_pkts += 1;
-                } else {
-                    guard.protocols.other_bytes += frame_len;
-                    guard.protocols.other_pkts += 1;
-                }
+            proto_batch.record_classified(17, sp, dp, frame_len, 1, Some(payload));
 
+            if let Ok(mut guard) = state.try_write() {
                 if is_outbound {
                     guard.record_flow_packet(sp, dst_ip, dp, frame_len);
                 } else if is_inbound {
@@ -275,12 +293,23 @@ fn dissect_frame(
                 }
             }
 
-            // QUIC Initial (Long Header 0xC0, Initial type 0x00) -> Server Handshake RTT
+            // QUIC v1/v2 Initial (RFC 9001 / RFC 9369) decryption -> HTTP/3 SNI & Handshake RTT
             if is_quic {
-                if is_outbound && dp == 443 && (payload[0] & 0xF0) == 0xC0 {
+                if is_outbound && dp == 443 && (payload[0] & 0xC0) == 0xC0 {
                     let key = (sp, dst_ip, dp);
                     trackers.quic_init_times.insert(key, now);
-                    if let Ok(mut guard) = state.try_write() {
+                    let quic_info = trackers.quic_dec.decrypt_and_extract_sni(payload);
+                    if let Some(info) = quic_info {
+                        let alpn = info.alpn.unwrap_or_else(|| "h3".to_string());
+                        let proto_lbl = format!("QUIC/{}", alpn);
+                        rt.block_on(async {
+                            let mut guard = state.write().await;
+                            if let Some(host) = info.sni {
+                                guard.insert_sni(dst_ip, dp, host);
+                            }
+                            guard.update_waterfall(key, None, None, Some(alpn), Some(&proto_lbl));
+                        });
+                    } else if let Ok(mut guard) = state.try_write() {
                         guard.update_waterfall(
                             key,
                             None,
@@ -377,112 +406,6 @@ fn dissect_frame(
         }
         _ => {}
     }
-}
-
-/// Safely extracts both SNI (`0x0000`) and ALPN (`0x0010`) from an unencrypted TLS ClientHello.
-pub fn extract_tls_client_hello(data: &[u8]) -> (Option<String>, Option<String>) {
-    if data.len() < 43 || data[0] != 0x16 || data[1] != 0x03 {
-        return (None, None);
-    }
-    let record_len = u16::from_be_bytes([data[3], data[4]]) as usize;
-    let record_end = (5 + record_len).min(data.len());
-    let hs = &data[5..record_end];
-
-    if hs.len() < 38 || hs[0] != 0x01 {
-        return (None, None);
-    }
-    let mut pos = 38;
-
-    // Session ID
-    if pos >= hs.len() {
-        return (None, None);
-    }
-    let sid_len = hs[pos] as usize;
-    let Some(next) = pos.checked_add(1).and_then(|v| v.checked_add(sid_len)) else {
-        return (None, None);
-    };
-    pos = next;
-
-    // Cipher Suites
-    if pos + 2 > hs.len() {
-        return (None, None);
-    }
-    let cs_len = u16::from_be_bytes([hs[pos], hs[pos + 1]]) as usize;
-    let Some(next) = pos.checked_add(2).and_then(|v| v.checked_add(cs_len)) else {
-        return (None, None);
-    };
-    pos = next;
-
-    // Compression Methods
-    if pos >= hs.len() {
-        return (None, None);
-    }
-    let cm_len = hs[pos] as usize;
-    let Some(next) = pos.checked_add(1).and_then(|v| v.checked_add(cm_len)) else {
-        return (None, None);
-    };
-    pos = next;
-
-    // Extensions
-    if pos + 2 > hs.len() {
-        return (None, None);
-    }
-    let ext_total = u16::from_be_bytes([hs[pos], hs[pos + 1]]) as usize;
-    pos += 2;
-    let ext_end = pos.saturating_add(ext_total).min(hs.len());
-
-    let mut sni: Option<String> = None;
-    let mut alpn: Option<String> = None;
-
-    while pos + 4 <= ext_end {
-        let ext_type = u16::from_be_bytes([hs[pos], hs[pos + 1]]);
-        let ext_len = u16::from_be_bytes([hs[pos + 2], hs[pos + 3]]) as usize;
-        pos += 4;
-        if pos + ext_len > ext_end {
-            break;
-        }
-        let ext_data = &hs[pos..pos + ext_len];
-
-        if ext_type == 0x0000 && ext_data.len() >= 5 && sni.is_none() {
-            let list_len = u16::from_be_bytes([ext_data[0], ext_data[1]]) as usize;
-            let list_end = (2 + list_len).min(ext_data.len());
-            let mut epos = 2;
-            while epos + 3 <= list_end {
-                let name_type = ext_data[epos];
-                let name_len =
-                    u16::from_be_bytes([ext_data[epos + 1], ext_data[epos + 2]]) as usize;
-                epos += 3;
-                if epos + name_len > list_end {
-                    break;
-                }
-                if name_type == 0x00 {
-                    if let Ok(s) = std::str::from_utf8(&ext_data[epos..epos + name_len]) {
-                        if !s.is_empty() && s.len() <= 253 {
-                            sni = Some(s.to_ascii_lowercase());
-                            break;
-                        }
-                    }
-                }
-                epos += name_len;
-            }
-        } else if ext_type == 0x0010 && ext_data.len() >= 4 && alpn.is_none() {
-            let list_len = u16::from_be_bytes([ext_data[0], ext_data[1]]) as usize;
-            let list_end = (2 + list_len).min(ext_data.len());
-            let mut epos = 2;
-            if epos < list_end {
-                let plen = ext_data[epos] as usize;
-                epos += 1;
-                if plen > 0 && epos + plen <= list_end {
-                    if let Ok(p) = std::str::from_utf8(&ext_data[epos..epos + plen]) {
-                        alpn = Some(p.to_string());
-                    }
-                }
-            }
-        }
-        pos += ext_len;
-    }
-
-    (sni, alpn)
 }
 
 /// Safely dissects cleartext DNS A (type 1) and AAAA (type 28) response records.

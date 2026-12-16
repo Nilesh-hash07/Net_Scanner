@@ -124,8 +124,16 @@
   }
   canvas.timeline-canvas { height: 145px; cursor: crosshair; }
   canvas.lat-canvas { height: 105px; cursor: crosshair; }
-  canvas.kinetic-canvas { height: 270px; cursor: grab; }
-  canvas.world-canvas { height: 270px; }
+  canvas.kinetic-canvas { height: 430px; cursor: grab; }
+  canvas.kinetic-canvas:active { cursor: grabbing; }
+  canvas.world-canvas { height: 390px; cursor: grab; }
+  canvas.world-canvas:active { cursor: grabbing; }
+  .map-controls { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+  .map-legend {
+    display: flex; flex-wrap: wrap; gap: 14px; align-items: center;
+    padding: 6px 2px 0; font-size: 10.5px; color: var(--muted);
+  }
+  .leg-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; vertical-align: middle; }
 
   .tooltip {
     position: absolute; pointer-events: none; display: none;
@@ -153,6 +161,29 @@
     border: 1px solid rgba(248,113,113,0.35); color: var(--red-bright); font-size: 10px;
   }
   .tag-os { background: rgba(251,146,60,0.14); border-color: rgba(251,146,60,0.4); color: var(--ember); }
+  .tag-role { background: rgba(59,130,246,0.16); border-color: rgba(96,165,250,0.45); color: #93c5fd; }
+  .tag-unreg { background: rgba(250,204,21,0.14); border-color: rgba(250,204,21,0.5); color: var(--gold); font-weight: 700; }
+  .tag-on { background: rgba(34,197,94,0.14); border-color: rgba(74,222,128,0.45); color: #4ade80; font-weight: 700; }
+  .tag-off { background: rgba(82,82,91,0.22); border-color: #3f3f46; color: #a1a1aa; }
+  .tab-bar { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+  .tab-btn {
+    background: #0b0608; color: var(--muted); border: 1px solid var(--border);
+    padding: 3px 8px; border-radius: 4px; cursor: pointer; font-family: inherit;
+    font-size: 10.5px; font-weight: 700; transition: 0.15s;
+  }
+  .tab-btn:hover { border-color: var(--red-bright); color: var(--text); }
+  .tab-btn.active { background: var(--red); border-color: var(--red-bright); color: #fff; }
+  canvas.spark-canvas { width: 100%; height: 92px; display: block; background: #060405; border: 1px solid #240f13; border-radius: 4px; }
+  .alias-form {
+    display: grid; grid-template-columns: 1fr 1fr auto; gap: 6px; align-items: center;
+    background: #060405; padding: 8px; border-radius: 4px; border: 1px solid var(--border-hi);
+  }
+  .alias-form input {
+    background: #12090b; border: 1px solid var(--border); color: var(--text);
+    padding: 5px 7px; border-radius: 4px; font-family: inherit; font-size: 11px; min-width: 0;
+  }
+  .alias-form input:focus { outline: none; border-color: var(--red-bright); }
+  .drawer { width: min(640px, 96vw); }
 
   /* Waterfall bar */
   .wf-bar { height: 14px; display: flex; border-radius: 3px; overflow: hidden; border: 1px solid var(--border-hi); background: #0a0607; margin: 6px 0; }
@@ -195,6 +226,8 @@
     <span>RX: <strong id="hdrRx" class="rx-val">0.00M</strong></span>
     <span>TX: <strong id="hdrTx" class="tx-val">0.00M</strong></span>
     <span id="hdrWan" class="pill">--</span>
+    <span id="hdrSnmp" class="pill" style="display:none">SNMP: --</span>
+    <span id="hdrIpfix" class="pill">IPFIX: 0f</span>
     <span id="hdrPcap" class="pill">PCAP: 0.0 MB</span>
     <a class="btn" href="/api/export.pcap">EXPORT PCAP</a>
     <button class="btn" id="rescanBtn">RESCAN</button>
@@ -205,7 +238,7 @@
   <!-- Protocol Breakdown + Conditional Wi-Fi RF Strip -->
   <section class="card">
     <div class="card-hdr">
-      <span>L7 PROTOCOL BREAKDOWN (QUIC / TLS / DNS / SSH / OTHER)</span>
+      <span>L7 PROTOCOL BREAKDOWN (QUIC / TLS / HTTP / DNS / SSH / OTHER)</span>
       <span id="protoTotalLbl" style="color:var(--muted);font-weight:400">0 B classified</span>
     </div>
     <div class="card-body" style="padding:8px 12px;">
@@ -224,31 +257,62 @@
     </div>
   </section>
 
-  <!-- Row 1: 60fps Kinetic Topology Canvas + Live Outbound World Arc Map -->
-  <section class="grid-2">
-    <div class="card">
-      <div class="card-hdr">
-        <span>KINETIC TOPOLOGY GRAPH (PROCESSES → HOST → GW → HOPS → ASNs)</span>
-        <span style="color:var(--muted);font-weight:400">60fps · Drag nodes</span>
+  <!-- Row 1: Complete Interactive LAN-to-WAN Network Topology Map -->
+  <section class="card">
+    <div class="card-hdr">
+      <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;">
+        <span>FULL NETWORK TOPOLOGY MAP (LAN DEVICES → SUBNET → GATEWAY → HOPS → REMOTE ASNs)</span>
+        <span id="topoStatsLbl" style="color:var(--muted);font-weight:400">0 devices · 0 ASNs</span>
       </div>
-      <div class="card-body">
-        <div class="chart-wrap">
-          <canvas id="kineticCanvas" class="viz-canvas kinetic-canvas"></canvas>
-          <div id="kineticTip" class="tooltip"></div>
-        </div>
+      <div class="map-controls">
+        <button class="btn active" id="topoOfflineBtn" title="Toggle offline registered devices">OFFLINE</button>
+        <button class="btn active" id="topoProcsBtn" title="Toggle local sensor processes">PROCS</button>
+        <button class="btn" id="topoZoomIn" title="Zoom In">+</button>
+        <button class="btn" id="topoZoomOut" title="Zoom Out">−</button>
+        <button class="btn" id="topoResetBtn" title="Reset Zoom & Node Layout">FIT VIEW</button>
       </div>
     </div>
+    <div class="card-body">
+      <div class="chart-wrap">
+        <canvas id="kineticCanvas" class="viz-canvas kinetic-canvas"></canvas>
+        <div id="kineticTip" class="tooltip"></div>
+      </div>
+      <div class="map-legend">
+        <span><span class="leg-dot" style="background:#d72638"></span>Local Sensor / Active Link</span>
+        <span><span class="leg-dot" style="background:#eb5c68"></span>Registered Online Device</span>
+        <span><span class="leg-dot" style="background:#6e9bc3"></span>Unregistered / Subnet Bus</span>
+        <span><span class="leg-dot" style="background:#52525b"></span>Offline Device</span>
+        <span><span class="leg-dot" style="background:#9b73b9"></span>Remote ASN / Cloud</span>
+        <span style="margin-left:auto;">Scroll: Zoom · Drag empty: Pan · Drag node: Pin · Click device: X-Ray</span>
+      </div>
+    </div>
+  </section>
 
-    <div class="card">
-      <div class="card-hdr">
-        <span>LIVE OUTBOUND WORLD ARC MAP (OFFLINE ASN / GEOIP)</span>
+  <!-- Row 2: Live Outbound World Geodesic Arc Map -->
+  <section class="card">
+    <div class="card-hdr">
+      <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;">
+        <span>LIVE OUTBOUND WORLD ARC MAP (GEODESIC GREAT-CIRCLE · OFFLINE GEOIP / ASN)</span>
         <span id="arcCountLbl" style="color:var(--muted);font-weight:400">0 active arcs</span>
       </div>
-      <div class="card-body">
-        <div class="chart-wrap">
-          <canvas id="worldCanvas" class="viz-canvas world-canvas"></canvas>
-          <div id="worldTip" class="tooltip"></div>
-        </div>
+      <div class="map-controls">
+        <span id="worldOriginLbl" style="color:var(--muted);font-weight:400;font-size:10.5px;">Origin: --</span>
+        <button class="btn" id="worldZoomIn" title="Zoom In">+</button>
+        <button class="btn" id="worldZoomOut" title="Zoom Out">−</button>
+        <button class="btn" id="worldResetBtn" title="Reset Map View">RESET</button>
+      </div>
+    </div>
+    <div class="card-body">
+      <div class="chart-wrap">
+        <canvas id="worldCanvas" class="viz-canvas world-canvas"></canvas>
+        <div id="worldTip" class="tooltip"></div>
+      </div>
+      <div class="map-legend">
+        <span><span class="leg-dot" style="background:#d72638"></span>Local Origin Sensor</span>
+        <span><span class="leg-dot" style="background:#eb5c68"></span>High-Volume / Direct Arc</span>
+        <span><span class="leg-dot" style="background:#6e9bc3"></span>Low-Latency Route (&lt;40ms)</span>
+        <span><span class="leg-dot" style="background:#9b73b9"></span>IPFIX Remote Destination</span>
+        <span style="margin-left:auto;">Scroll: Zoom · Drag: Pan · Shift+Click: Set Origin · Hover hub: Details</span>
       </div>
     </div>
   </section>
@@ -315,13 +379,21 @@
     </div>
   </section>
 
-  <!-- Row 4: Discovered LAN Devices -->
+  <!-- Row 4: LAN Device Inventory (devices.json Registry + ARP + Sophos IPFIX) -->
   <section class="card">
     <div class="card-hdr">
-      <span>DISCOVERED LAN DEVICES (ARP / DHCP / mDNS / PORTS)</span>
+      <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;">
+        <span>LAN DEVICES (REGISTRY / ARP / IPFIX)</span>
+        <div class="tab-bar" id="deviceTabs">
+          <button class="tab-btn active" data-dev-tab="all">All Devices <span id="cntAll">(0)</span></button>
+          <button class="tab-btn" data-dev-tab="online">Online <span id="cntOnline">(0)</span></button>
+          <button class="tab-btn" data-dev-tab="offline">Offline <span id="cntOffline">(0)</span></button>
+          <button class="tab-btn" data-dev-tab="unregistered">Unregistered <span id="cntUnreg">(0)</span></button>
+        </div>
+      </div>
       <div style="display:flex;gap:8px;align-items:center;">
-        <span id="hostCount" style="color:var(--muted)">0 hosts</span>
-        <input id="hostFilter" class="search-input" type="text" placeholder="Filter IP, MAC, vendor, OS, port...">
+        <span id="hostCount" style="color:var(--muted)">0 devices</span>
+        <input id="hostFilter" class="search-input" type="text" placeholder="Search Name, Role, MAC, IP, Domain/SNI, ASN...">
         <button class="btn" id="sortHostsBtn">Sort: IP</button>
       </div>
     </div>
@@ -329,11 +401,11 @@
       <table>
         <thead>
           <tr>
-            <th>IP</th><th>MAC</th><th>VENDOR</th><th>HOSTNAME / OS CLASS</th><th>OPEN PORTS</th><th>RTT</th><th>STATUS</th>
+            <th>DEVICE NAME / ROLE</th><th>IP</th><th>MAC</th><th>VENDOR</th><th>RX / TX (IPFIX)</th><th>TOP DOMAIN / ASN</th><th>STATUS</th>
           </tr>
         </thead>
         <tbody id="hostsTbody">
-          <tr><td colspan="7" style="color:var(--muted);text-align:center;padding:16px;">Discovering local segment...</td></tr>
+          <tr><td colspan="7" style="color:var(--muted);text-align:center;padding:16px;">Loading device inventory...</td></tr>
         </tbody>
       </table>
     </div>
@@ -358,6 +430,8 @@
   let latestState = null;
   let activeRes = '10m';
   let hostSort = 'ip';
+  let deviceTab = 'all';
+  let openDeviceKey = null;
   let ws = null;
   let tpHoverIdx = null, latHoverIdx = null;
   let replayMode = false;
@@ -381,16 +455,19 @@
   function renderProtocols(p) {
     if (!p) return;
     const buckets = [
-      { name: 'QUIC', bytes: p.quic_bytes || 0, col: '#dc2626' },
-      { name: 'TLS',  bytes: p.tls_bytes  || 0, col: '#f87171' },
-      { name: 'DNS',  bytes: p.dns_bytes  || 0, col: '#fb923c' },
-      { name: 'SSH',  bytes: p.ssh_bytes  || 0, col: '#facc15' },
-      { name: 'OTHER',bytes: (p.other_bytes || 0) + (p.mdns_bytes || 0), col: '#52525b' }
+      { name: 'QUIC',  bytes: p.quic_bytes || 0, col: '#d72638' },
+      { name: 'TLS',   bytes: p.tls_bytes  || 0, col: '#eb5c68' },
+      { name: 'HTTP',  bytes: p.http_bytes || 0, col: '#e2e2e8' },
+      { name: 'DNS',   bytes: p.dns_bytes  || 0, col: '#6e9bc3' },
+      { name: 'SSH',   bytes: p.ssh_bytes  || 0, col: '#9b73b9' },
+      { name: 'OTHER', bytes: (p.other_bytes || 0) + (p.mdns_bytes || 0), col: '#52525b' }
     ];
     const total = buckets.reduce((s, b) => s + b.bytes, 0);
-    $('protoTotalLbl').textContent = `${fmtBytes(total)} classified`;
+    $('protoTotalLbl').textContent = total > 0 ? `${fmtBytes(total)} classified` : 'Awaiting traffic...';
     const denom = Math.max(1, total);
-    $('protoBar').innerHTML = buckets.map(b => `<div style="width:${(b.bytes/denom*100).toFixed(2)}%;background:${b.col}"></div>`).join('');
+    $('protoBar').innerHTML = total > 0
+      ? buckets.filter(b => b.bytes > 0).map(b => `<div style="width:${Math.max(1, b.bytes/denom*100).toFixed(2)}%;background:${b.col}"></div>`).join('')
+      : '<div style="width:100%;background:#181014"></div>';
     $('protoLegend').innerHTML = buckets.map(b =>
       `<span><span class="proto-dot" style="background:${b.col}"></span>${b.name}: <strong style="color:var(--text)">${(b.bytes/denom*100).toFixed(1)}%</strong> (${fmtBytes(b.bytes)})</span>`
     ).join('');
@@ -566,94 +643,311 @@
   window.addEventListener('mouseup', () => { timelineDragging = false; });
   $('liveResumeBtn').addEventListener('click', exitReplay);
 
-  // ============== 60FPS KINETIC TOPOLOGY CANVAS ==============
+  // ============== FULL INTERACTIVE LAN-TO-WAN NETWORK TOPOLOGY MAP ==============
   const kNodes = new Map();
   let kEdges = [];
   let kParticles = [];
   let draggedNode = null;
   let kMouse = { x: -1, y: -1 };
+  let topoView = { zoom: 1, panX: 0, panY: 0, panning: false, lastX: 0, lastY: 0, downX: 0, downY: 0, moved: false };
+  let topoShowOffline = true;
+  let topoShowProcs = true;
+
+  function topoScreenToWorld(sx, sy) {
+    return { x: (sx - topoView.panX) / topoView.zoom, y: (sy - topoView.panY) / topoView.zoom };
+  }
+
+  function topoNodeColor(kind, online, registered) {
+    if (kind === 'local') return '#d72638';
+    if (kind === 'gw') return '#eb5c68';
+    if (kind === 'subnet') return '#6e9bc3';
+    if (kind === 'hop') return '#b2b2bc';
+    if (kind === 'asn') return '#9b73b9';
+    if (kind === 'proc') return '#962c38';
+    if (!online) return '#52525b';
+    return registered ? '#eb5c68' : '#6e9bc3';
+  }
 
   function syncKineticGraph(s) {
     const canvas = $('kineticCanvas');
-    const w = canvas.getBoundingClientRect().width || 540;
-    const h = 270;
+    const w = Math.max(820, canvas.getBoundingClientRect().width || 1100);
+    const h = 430;
     const activeIds = new Set();
 
-    function upsertNode(id, label, sub, col, r, tx, ty) {
+    function upsertNode(id, cfg) {
       activeIds.add(id);
       if (!kNodes.has(id)) {
-        kNodes.set(id, { id, label, sub, col, r, x: tx, y: ty, vx: 0, vy: 0, tx, ty });
+        kNodes.set(id, { ...cfg, id, x: cfg.tx, y: cfg.ty, vx: 0, vy: 0, pinnedPos: false });
       } else {
         const n = kNodes.get(id);
-        n.label = label; n.sub = sub; n.col = col; n.r = r; n.tx = tx; n.ty = ty;
+        Object.assign(n, cfg);
+        if (!n.pinnedPos) { n.tx = cfg.tx; n.ty = cfg.ty; }
       }
     }
-
-    const hostId = 'host';
-    const gwId = 'gw';
-    upsertNode(hostId, 'HOST', s.network?.local_ip || '--', '#dc2626', 16, w * 0.30, h * 0.5);
-    upsertNode(gwId, 'GW', s.network?.gateway_ip || '--', '#fb923c', 15, w * 0.50, h * 0.5);
 
     const edges = [];
     const gwRtt = s.wan?.gateway_rtt_ms;
     const totalPps = (s.current_point?.rx_pps || 0) + (s.current_point?.tx_pps || 0);
-    edges.push({ from: hostId, to: gwId, rtt: gwRtt, weight: Math.max(1, totalPps / 15) });
+    const localIp = s.network?.local_ip || null;
+    const gwIp = s.network?.gateway_ip || null;
+    const cidr = s.network?.cidr || 'LAN';
+    const ifaceName = s.network?.interface || 'eth0';
+    const snmp = s.gateway_snmp || null;
 
-    // Top local processes on the left
+    // Gather LAN devices (all discovered + devices.json registry)
+    let hosts = (s.hosts || []).slice();
+    if (!topoShowOffline) hosts = hosts.filter(d => d.online);
+    hosts.sort((a, b) => {
+      if (a.is_local !== b.is_local) return a.is_local ? -1 : 1;
+      if (a.online !== b.online) return a.online ? -1 : 1;
+      const ba = (a.rx_bytes || 0) + (a.tx_bytes || 0);
+      const bb = (b.rx_bytes || 0) + (b.tx_bytes || 0);
+      return (bb - ba) || (a.ip ? ipToNum(a.ip) : 0xffffffff) - (b.ip ? ipToNum(b.ip) : 0xffffffff);
+    });
+    // Exclude gateway itself from LAN peer column (it sits prominently in Zone 3)
+    const lanPeers = hosts.filter(d => !d.is_gateway).slice(0, 28);
+
+    // Top local processes (Zone 1, optional)
     const procMap = new Map();
-    for (const sk of (s.sockets || [])) {
-      if (sk.process_name && sk.process_name !== '-') {
-        procMap.set(sk.process_name, (procMap.get(sk.process_name) || 0) + (sk.bytes || 1));
+    if (topoShowProcs) {
+      for (const sk of (s.sockets || [])) {
+        if (sk.process_name && sk.process_name !== '-') {
+          procMap.set(sk.process_name, (procMap.get(sk.process_name) || 0) + (sk.bytes || 1));
+        }
       }
     }
-    const topProcs = Array.from(procMap.entries()).sort((a, b) => b[1] - a[1]).slice(0, 5);
-    topProcs.forEach(([name], i) => {
-      const id = `proc:${name}`;
-      const ty = 38 + (i * (h - 76)) / Math.max(1, topProcs.length - 1 || 1);
-      upsertNode(id, name.slice(0, 10), 'PROC', '#f87171', 10, w * 0.11, ty);
-      edges.push({ from: id, to: hostId, rtt: 1, weight: 1.5 });
+    const topProcs = Array.from(procMap.entries()).sort((a, b) => b[1] - a[1]).slice(0, 6);
+    const hasProcs = topProcs.length > 0;
+
+    // X-coordinates for the 5 architectural lanes
+    const xProc = w * 0.07;
+    const xLanBase = hasProcs ? w * 0.24 : w * 0.16;
+    const xSubnet = w * 0.45;
+    const xGw = w * 0.61;
+    const xHopStart = w * 0.72;
+    const xHopStep = w * 0.055;
+    const xAsn = w * 0.91;
+
+    // Zone 2: L2 Subnet Bus / Switch Node
+    const subnetId = 'subnet:bus';
+    const wifiSub = s.wifi && s.wifi.ssid ? `${s.wifi.ssid} (${s.wifi.snr_db != null ? s.wifi.snr_db.toFixed(0) + 'dB' : '--'})` : ifaceName;
+    const onlineCount = (s.hosts || []).filter(d => d.online).length;
+    upsertNode(subnetId, {
+      kind: 'subnet',
+      shape: 'diamond',
+      label: cidr,
+      sub: `${wifiSub} · ${onlineCount}/${(s.hosts || []).length} UP`,
+      col: topoNodeColor('subnet', true, true),
+      r: 19,
+      tx: xSubnet,
+      ty: h * 0.50,
+      tipHtml: `<strong>L2 Segment: ${esc(cidr)}</strong><br>Interface: ${esc(ifaceName)}<br>${s.wifi ? `Wi-Fi: ${esc(s.wifi.ssid || '--')} (${s.wifi.freq_mhz || '--'} MHz)<br>` : ''}Active Devices: ${onlineCount} online / ${(s.hosts || []).length} total`
     });
 
-    // Upstream hops in the middle-right
-    const hops = (s.wan?.hops || []).slice(0, 3);
+    // Zone 3: Gateway / Sophos Firewall Node
+    const gwId = 'gw:core';
+    const gwLabel = snmp && snmp.sys_name ? snmp.sys_name.slice(0, 14) : 'GATEWAY';
+    const gwSub = snmp && snmp.reachable
+      ? `${gwIp || snmp.gateway_ip} · ↓${(snmp.rx_mbps || 0).toFixed(1)} ↑${(snmp.tx_mbps || 0).toFixed(1)}M`
+      : `${gwIp || '--'} · ${fmtMs(gwRtt)}`;
+    upsertNode(gwId, {
+      kind: 'gw',
+      shape: 'hex',
+      label: gwLabel,
+      sub: gwSub,
+      col: topoNodeColor('gw', true, true),
+      r: 22,
+      tx: xGw,
+      ty: h * 0.50,
+      tipHtml: `<strong>${esc(gwLabel)} (Default Gateway)</strong><br>IP: ${esc(gwIp || snmp?.gateway_ip || '--')}<br>RTT: ${fmtMs(gwRtt)} · Loss: ${(s.wan?.gateway_loss_pct || 0).toFixed(1)}%${snmp ? `<br>SNMP: ${snmp.reachable ? 'ONLINE' : 'UNREACHABLE'} · ↓${(snmp.rx_mbps||0).toFixed(2)} / ↑${(snmp.tx_mbps||0).toFixed(2)} Mbps · Up ${fmtUptime(snmp.uptime_secs)}` : ''}`
+    });
+    edges.push({ from: subnetId, to: gwId, rtt: gwRtt, weight: Math.max(1.8, totalPps / 12), active: true, kind: 'trunk' });
+
+    // Zone 1b: All LAN Devices (staggered into 1 or 2 clean columns)
+    const twoCols = lanPeers.length > 9;
+    let sensorNodeId = null;
+    lanPeers.forEach((dev, idx) => {
+      const colIdx = twoCols ? (idx % 2) : 0;
+      const rowIdx = twoCols ? Math.floor(idx / 2) : idx;
+      const rowsInCol = twoCols ? Math.ceil(lanPeers.length / 2) : lanPeers.length;
+      const spreadY = h - 72;
+      const ty = rowsInCol <= 1 ? h * 0.50 : 44 + (rowIdx / (rowsInCol - 1)) * spreadY;
+      const tx = twoCols ? (xLanBase + (colIdx === 0 ? -56 : 56)) : xLanBase;
+      const id = `dev:${dev.key}`;
+      if (dev.is_local || (localIp && dev.ip === localIp)) sensorNodeId = id;
+
+      const kind = dev.is_local ? 'local' : 'device';
+      const roleLow = (dev.role || dev.device_type || '').toLowerCase();
+      const shape = roleLow.includes('server') || roleLow.includes('nas') || roleLow.includes('storage') ? 'square' : 'circle';
+      const disp = deviceDisplayName(dev);
+      const shortLbl = disp.length > 13 ? disp.slice(0, 12) + '…' : disp;
+      const subLbl = dev.ip || (dev.online ? 'ACTIVE' : 'OFFLINE');
+      const totalBytes = (dev.rx_bytes || 0) + (dev.tx_bytes || 0);
+      const topDom = (dev.top_domains && dev.top_domains.length) ? dev.top_domains[0].domain : '--';
+
+      upsertNode(id, {
+        kind,
+        shape,
+        hostKey: dev.key,
+        online: !!dev.online,
+        registered: !!dev.registered,
+        label: shortLbl,
+        sub: subLbl,
+        col: topoNodeColor(kind, dev.online, dev.registered),
+        r: dev.is_local ? 16 : (dev.online ? 12 : 9),
+        tx,
+        ty,
+        tipHtml: `<strong>${esc(disp)}</strong> ${dev.role ? `[${esc(dev.role)}]` : ''} ${dev.registered ? '' : '<span style="color:#eb5c68">[UNREGISTERED]</span>'}<br>IP: ${esc(dev.ip || 'Unassigned')} · MAC: ${esc(dev.mac || '--')}<br>Vendor: ${esc(dev.vendor || 'Unknown')} · Status: <strong>${dev.online ? 'ONLINE' : 'OFFLINE'}</strong><br>Traffic: ↓${fmtBytes(dev.rx_bytes)} / ↑${fmtBytes(dev.tx_bytes)} · Top: ${esc(topDom)}<br><span style="color:var(--muted)">Click node for Device X-Ray</span>`
+      });
+      edges.push({
+        from: id,
+        to: subnetId,
+        rtt: dev.rtt_ms ?? (dev.online ? 2 : null),
+        weight: dev.online ? Math.max(1.0, Math.log10(10 + totalBytes) * 0.45) : 0.6,
+        active: !!dev.online,
+        dashed: !dev.online,
+        kind: 'lan'
+      });
+    });
+
+    // If local sensor wasn't in lanPeers yet, ensure it exists
+    if (!sensorNodeId) {
+      sensorNodeId = 'dev:local_sensor';
+      upsertNode(sensorNodeId, {
+        kind: 'local',
+        shape: 'circle',
+        online: true,
+        registered: true,
+        label: 'LOCAL SENSOR',
+        sub: localIp || ifaceName,
+        col: topoNodeColor('local', true, true),
+        r: 15,
+        tx: xLanBase,
+        ty: h * 0.50,
+        tipHtml: `<strong>Local Telemetry Sensor</strong><br>Interface: ${esc(ifaceName)} · IP: ${esc(localIp || '--')}`
+      });
+      edges.push({ from: sensorNodeId, to: subnetId, rtt: 0.5, weight: 2, active: true, kind: 'lan' });
+    }
+
+    // Zone 1a: Local Processes -> Local Sensor
+    topProcs.forEach(([name, bytes], i) => {
+      const id = `proc:${name}`;
+      const ty = topProcs.length <= 1 ? h * 0.50 : 54 + (i / (topProcs.length - 1)) * (h - 108);
+      upsertNode(id, {
+        kind: 'proc',
+        shape: 'pill',
+        online: true,
+        label: name.slice(0, 11),
+        sub: fmtBytes(bytes),
+        col: topoNodeColor('proc', true, true),
+        r: 10,
+        tx: xProc,
+        ty,
+        tipHtml: `<strong>Local Process: ${esc(name)}</strong><br>Observed Volume: ${fmtBytes(bytes)}`
+      });
+      edges.push({ from: id, to: sensorNodeId, rtt: 1, weight: Math.max(1, Math.log10(10 + bytes) * 0.35), active: true, kind: 'proc' });
+    });
+
+    // Zone 4: Upstream ISP Hops
+    const hops = (s.wan?.hops || []).slice(0, 4);
     let prevHop = gwId;
     hops.forEach((hop, idx) => {
       const id = `hop:${hop.ttl}`;
-      const tx = w * (0.63 + idx * 0.09);
-      const ty = h * (idx % 2 === 0 ? 0.34 : 0.66);
-      upsertNode(id, `#${hop.ttl}`, (hop.ip || '*').split(' ')[0], '#facc15', 10, tx, ty);
-      edges.push({ from: prevHop, to: id, rtt: hop.rtt_ms, weight: Math.max(1, totalPps / 25) });
+      const tx = Math.min(xAsn - 85, xHopStart + idx * xHopStep);
+      const ty = h * (idx % 2 === 0 ? 0.36 : 0.64);
+      const hopIp = (hop.ip || '*').split(' ')[0];
+      upsertNode(id, {
+        kind: 'hop',
+        shape: 'circle',
+        online: hopIp !== '*',
+        label: `HOP #${hop.ttl}`,
+        sub: hopIp.length > 15 ? hopIp.slice(0, 14) + '…' : hopIp,
+        col: topoNodeColor('hop', hopIp !== '*', true),
+        r: 11,
+        tx,
+        ty,
+        tipHtml: `<strong>Upstream Hop #${hop.ttl}</strong><br>IP: ${esc(hop.ip || 'No ICMP reply')}<br>RTT: ${fmtMs(hop.rtt_ms)} · Loss: ${(hop.loss_pct || 0).toFixed(1)}%`
+      });
+      edges.push({ from: prevHop, to: id, rtt: hop.rtt_ms, weight: Math.max(1.2, totalPps / 22), active: hopIp !== '*', kind: 'wan' });
       prevHop = id;
     });
 
-    // Top Remote ASNs on the far right
+    // Zone 5: External ASNs / Cloud Destinations (aggregated from BOTH IPFIX flows & local sockets)
     const asnMap = new Map();
-    for (const sk of (s.sockets || [])) {
-      if (sk.geo) {
-        const cur = asnMap.get(sk.geo.asn) || { org: sk.geo.org, city: sk.geo.city, bytes: 0 };
-        cur.bytes += (sk.bytes || 1);
-        asnMap.set(sk.geo.asn, cur);
-      }
-    }
-    const topAsns = Array.from(asnMap.entries()).sort((a, b) => b[1].bytes - a[1].bytes).slice(0, 5);
-    topAsns.forEach(([asn, info], i) => {
-      const id = `asn:${asn}`;
-      const ty = 38 + (i * (h - 76)) / Math.max(1, topAsns.length - 1 || 1);
-      upsertNode(id, asn, info.org.slice(0, 14), '#f43f5e', 11, w * 0.90, ty);
-      edges.push({ from: prevHop, to: id, rtt: s.current_point?.dns_rtt_ms || 35, weight: Math.max(1, Math.log10(10 + info.bytes)) });
+    const addGeoTarget = (geo, bytes, domain) => {
+      if (!geo) return;
+      const cur = asnMap.get(geo.asn) || { asn: geo.asn, org: geo.org, city: geo.city, country: geo.country, bytes: 0, flows: 0, domains: new Set() };
+      cur.bytes += (bytes || 1);
+      cur.flows += 1;
+      if (domain) cur.domains.add(domain);
+      asnMap.set(geo.asn, cur);
+    };
+    for (const sk of (s.sockets || [])) addGeoTarget(sk.geo, sk.bytes, sk.sni_or_domain);
+    for (const fl of (s.ipfix_flows || [])) addGeoTarget(fl.geo, (fl.in_bytes || 0) + (fl.out_bytes || 0), fl.domain || fl.ptr);
+
+    const topAsns = Array.from(asnMap.values()).sort((a, b) => b.bytes - a.bytes).slice(0, 8);
+    topAsns.forEach((info, i) => {
+      const id = `asn:${info.asn}`;
+      const ty = topAsns.length <= 1 ? h * 0.50 : 48 + (i / (topAsns.length - 1)) * (h - 96);
+      const domPreview = Array.from(info.domains).slice(0, 3).join(', ') || '--';
+      upsertNode(id, {
+        kind: 'asn',
+        shape: 'square',
+        online: true,
+        label: info.asn,
+        sub: info.org.slice(0, 15),
+        col: topoNodeColor('asn', true, true),
+        r: 13,
+        tx: xAsn,
+        ty,
+        tipHtml: `<strong>${esc(info.asn)} — ${esc(info.org)}</strong><br>Hub: ${esc(info.city)}, ${esc(info.country)}<br>Flows: ${info.flows} · Volume: ${fmtBytes(info.bytes)}<br>Domains: ${esc(domPreview)}`
+      });
+      edges.push({
+        from: prevHop,
+        to: id,
+        rtt: s.current_point?.dns_rtt_ms || 35,
+        weight: Math.max(1.0, Math.log10(10 + info.bytes) * 0.45),
+        active: true,
+        kind: 'asn'
+      });
     });
 
     for (const id of Array.from(kNodes.keys())) {
       if (!activeIds.has(id)) kNodes.delete(id);
     }
     kEdges = edges;
+    $('topoStatsLbl').textContent = `${lanPeers.length} LAN devices (${onlineCount} online) · ${hops.length} hops · ${topAsns.length} external ASNs`;
   }
 
   function rttColor(rtt) {
-    if (rtt === null || rtt === undefined) return '#7f1d1d';
-    if (rtt < 25) return '#22c55e';
-    if (rtt < 80) return '#fb923c';
-    return '#ef4444';
+    if (rtt === null || rtt === undefined) return '#4a1d24';
+    if (rtt < 35) return '#6e9bc3';
+    if (rtt < 95) return '#eb5c68';
+    return '#d72638';
+  }
+
+  function drawPolyShape(ctx, shape, x, y, r) {
+    ctx.beginPath();
+    if (shape === 'hex') {
+      for (let i = 0; i < 6; i++) {
+        const a = (Math.PI / 3) * i - Math.PI / 6;
+        const px = x + r * Math.cos(a), py = y + r * Math.sin(a);
+        if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+    } else if (shape === 'diamond') {
+      ctx.moveTo(x, y - r); ctx.lineTo(x + r * 1.15, y);
+      ctx.lineTo(x, y + r); ctx.lineTo(x - r * 1.15, y);
+      ctx.closePath();
+    } else if (shape === 'square') {
+      const s = r * 0.92;
+      ctx.roundRect ? ctx.roundRect(x - s, y - s, s * 2, s * 2, 3) : ctx.rect(x - s, y - s, s * 2, s * 2);
+    } else if (shape === 'pill') {
+      const w2 = r * 1.4, h2 = r * 0.85;
+      ctx.roundRect ? ctx.roundRect(x - w2, y - h2, w2 * 2, h2 * 2, 5) : ctx.rect(x - w2, y - h2, w2 * 2, h2 * 2);
+    } else {
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+    }
   }
 
   function stepKinetic() {
@@ -661,196 +955,617 @@
     const ctx = canvas.getContext('2d');
     const dpr = window.devicePixelRatio || 1;
     const rect = canvas.getBoundingClientRect();
-    const w = Math.max(260, Math.floor(rect.width)), h = 270;
+    const w = Math.max(320, Math.floor(rect.width)), h = 430;
     if (canvas.width !== w * dpr || canvas.height !== h * dpr) { canvas.width = w * dpr; canvas.height = h * dpr; }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
 
-    // Subtle spring-physics settle toward target anchors + mutual repulsion
+    // Subtle tactical dot-grid backdrop
+    ctx.fillStyle = '#070608';
+    ctx.fillRect(0, 0, w, h);
+
+    ctx.save();
+    ctx.translate(topoView.panX, topoView.panY);
+    ctx.scale(topoView.zoom, topoView.zoom);
+
+    // Draw subtle architectural zone guides
+    const laneBounds = [
+      { x: 0, w: w * 0.37, title: 'LAN ENDPOINTS & PROCESSES' },
+      { x: w * 0.37, w: w * 0.16, title: 'L2 SUBNET' },
+      { x: w * 0.53, w: w * 0.15, title: 'GATEWAY' },
+      { x: w * 0.68, w: w * 0.16, title: 'ISP HOPS' },
+      { x: w * 0.84, w: w * 0.16, title: 'EXTERNAL ASNs' }
+    ];
+    ctx.font = 'bold 9.5px monospace';
+    ctx.textAlign = 'center';
+    laneBounds.forEach((lane, i) => {
+      if (i > 0) {
+        ctx.strokeStyle = 'rgba(92,22,30,0.35)';
+        ctx.lineWidth = 1 / topoView.zoom;
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath(); ctx.moveTo(lane.x, 10); ctx.lineTo(lane.x, h - 10); ctx.stroke();
+        ctx.setLineDash([]);
+      }
+      ctx.fillStyle = 'rgba(178,178,188,0.45)';
+      ctx.fillText(lane.title, lane.x + lane.w / 2, 16);
+    });
+
+    // Smooth spring settle toward layout anchors
     const nodes = Array.from(kNodes.values());
     for (const n of nodes) {
-      if (draggedNode === n) continue;
-      n.vx = (n.vx + (n.tx - n.x) * 0.04) * 0.82;
-      n.vy = (n.vy + (n.ty - n.y) * 0.04) * 0.82;
-      n.x = Math.max(22, Math.min(w - 22, n.x + n.vx));
-      n.y = Math.max(22, Math.min(h - 22, n.y + n.vy));
+      if (draggedNode === n || n.pinnedPos) continue;
+      n.vx = (n.vx + (n.tx - n.x) * 0.08) * 0.78;
+      n.vy = (n.vy + (n.ty - n.y) * 0.08) * 0.78;
+      n.x += n.vx;
+      n.y += n.vy;
     }
 
-    // Spawn packet-pulse particles proportional to live pps
-    if (!replayMode && kEdges.length && kParticles.length < 70 && Math.random() < 0.45) {
-      const e = kEdges[Math.floor(Math.random() * kEdges.length)];
-      kParticles.push({ edge: e, t: 0, speed: 0.012 + Math.min(0.03, e.weight * 0.004) });
+    // Spawn live traffic particles along active links
+    const activeEdges = kEdges.filter(e => e.active);
+    if (!replayMode && activeEdges.length && kParticles.length < 95 && Math.random() < 0.6) {
+      const e = activeEdges[Math.floor(Math.random() * activeEdges.length)];
+      kParticles.push({ edge: e, t: 0, speed: 0.011 + Math.min(0.025, e.weight * 0.004) });
     }
 
-    // Draw edges
+    // Draw curved cubic Bezier edges between architectural lanes
     for (const e of kEdges) {
       const a = kNodes.get(e.from), b = kNodes.get(e.to);
       if (!a || !b) continue;
-      ctx.strokeStyle = rttColor(e.rtt);
-      ctx.globalAlpha = 0.55;
-      ctx.lineWidth = Math.min(3.5, 1.2 + e.weight * 0.25);
-      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+      const mx = (a.x + b.x) * 0.5;
+      ctx.strokeStyle = e.dashed ? '#3b2428' : (e.kind === 'asn' ? '#9b73b9' : rttColor(e.rtt));
+      ctx.globalAlpha = e.dashed ? 0.35 : 0.58;
+      ctx.lineWidth = Math.min(3.4, 1.1 + e.weight * 0.28);
+      if (e.dashed) ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.bezierCurveTo(mx, a.y, mx, b.y, b.x, b.y);
+      ctx.stroke();
+      ctx.setLineDash([]);
       ctx.globalAlpha = 1;
     }
 
-    // Draw animated packet pulses
+    // Draw animated directional packet pulses along Bezier links
     kParticles = kParticles.filter(p => p.t <= 1);
     for (const p of kParticles) {
       p.t += p.speed;
       const a = kNodes.get(p.edge.from), b = kNodes.get(p.edge.to);
       if (!a || !b) continue;
-      const px = a.x + (b.x - a.x) * p.t;
-      const py = a.y + (b.y - a.y) * p.t;
+      const t = p.t, mt = 1 - t, mx = (a.x + b.x) * 0.5;
+      const px = mt * mt * mt * a.x + 3 * mt * mt * t * mx + 3 * mt * t * t * mx + t * t * t * b.x;
+      const py = mt * mt * mt * a.y + 3 * mt * mt * t * a.y + 3 * mt * t * t * b.y + t * t * t * b.y;
       ctx.fillStyle = '#fff';
-      ctx.shadowColor = rttColor(p.edge.rtt);
-      ctx.shadowBlur = 8;
-      ctx.beginPath(); ctx.arc(px, py, 2.3, 0, Math.PI * 2); ctx.fill();
+      ctx.shadowColor = p.edge.kind === 'asn' ? '#9b73b9' : '#d72638';
+      ctx.shadowBlur = 7;
+      ctx.beginPath(); ctx.arc(px, py, 2.2, 0, Math.PI * 2); ctx.fill();
       ctx.shadowBlur = 0;
     }
 
-    // Draw nodes & check hover
+    // Draw nodes & hit-test in world coordinates
+    const wm = topoScreenToWorld(kMouse.x, kMouse.y);
     let hovered = null;
     ctx.font = '9.5px monospace';
     ctx.textAlign = 'center';
     for (const n of nodes) {
-      const dist = Math.hypot(kMouse.x - n.x, kMouse.y - n.y);
-      if (dist <= n.r + 4) hovered = n;
-      ctx.fillStyle = '#14090c';
-      ctx.strokeStyle = n.col;
-      ctx.lineWidth = hovered === n ? 2.6 : 1.7;
-      ctx.beginPath(); ctx.arc(n.x, n.y, n.r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-      ctx.fillStyle = '#fff';
-      ctx.fillText(n.label, n.x, n.y + 3);
-      ctx.fillStyle = '#9a8286';
-      ctx.fillText(n.sub, n.x, n.y + n.r + 11);
+      if (kMouse.x >= 0 && Math.hypot(wm.x - n.x, wm.y - n.y) <= n.r + 5) hovered = n;
+
+      ctx.fillStyle = n.online === false ? '#0d0b0d' : '#150b0e';
+      ctx.strokeStyle = hovered === n ? '#ffffff' : n.col;
+      ctx.lineWidth = hovered === n ? 2.5 : (n.kind === 'gw' || n.kind === 'local' ? 2.2 : 1.5);
+      if (n.online === false) ctx.setLineDash([3, 3]);
+      drawPolyShape(ctx, n.shape || 'circle', n.x, n.y, n.r);
+      ctx.fill();
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Double halo on Gateway & Local Sensor
+      if (n.kind === 'gw' || n.kind === 'local') {
+        ctx.strokeStyle = n.col;
+        ctx.globalAlpha = 0.28;
+        ctx.lineWidth = 1;
+        drawPolyShape(ctx, n.shape || 'circle', n.x, n.y, n.r + 4.5);
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+      }
+
+      // Labels below node (keeps shapes ultra-crisp)
+      ctx.fillStyle = n.online === false ? '#8c8890' : '#f2f2f5';
+      ctx.font = (n.kind === 'gw' || n.kind === 'local' || n.kind === 'subnet') ? 'bold 10px monospace' : '9.5px monospace';
+      ctx.fillText(n.label, n.x, n.y + n.r + 11);
+      ctx.fillStyle = '#8e7d82';
+      ctx.font = '8.5px monospace';
+      ctx.fillText(n.sub, n.x, n.y + n.r + 21);
     }
+    ctx.restore();
     ctx.textAlign = 'left';
 
     const tip = $('kineticTip');
     if (hovered) {
-      tip.innerHTML = `<strong>${esc(hovered.label)}</strong><br>${esc(hovered.sub)}`;
+      tip.innerHTML = hovered.tipHtml || `<strong>${esc(hovered.label)}</strong><br>${esc(hovered.sub)}`;
       tip.style.display = 'block';
-      tip.style.left = `${Math.min(w - 130, hovered.x + 14)}px`;
-      tip.style.top = `${Math.max(8, hovered.y - 24)}px`;
+      const sx = hovered.x * topoView.zoom + topoView.panX;
+      const sy = hovered.y * topoView.zoom + topoView.panY;
+      tip.style.left = `${Math.min(w - 220, Math.max(8, sx + 16))}px`;
+      tip.style.top = `${Math.max(8, Math.min(h - 90, sy - 24))}px`;
     } else { tip.style.display = 'none'; }
   }
 
   const kc = $('kineticCanvas');
   kc.addEventListener('mousedown', (e) => {
     const r = kc.getBoundingClientRect();
-    const mx = e.clientX - r.left, my = e.clientY - r.top;
+    const sx = e.clientX - r.left, sy = e.clientY - r.top;
+    const wm = topoScreenToWorld(sx, sy);
+    topoView.downX = sx; topoView.downY = sy; topoView.moved = false;
+    draggedNode = null;
     for (const n of kNodes.values()) {
-      if (Math.hypot(mx - n.x, my - n.y) <= n.r + 5) { draggedNode = n; break; }
+      if (Math.hypot(wm.x - n.x, wm.y - n.y) <= n.r + 6) { draggedNode = n; break; }
+    }
+    if (!draggedNode) {
+      topoView.panning = true; topoView.lastX = sx; topoView.lastY = sy;
     }
   });
   kc.addEventListener('mousemove', (e) => {
     const r = kc.getBoundingClientRect();
-    kMouse.x = e.clientX - r.left; kMouse.y = e.clientY - r.top;
-    if (draggedNode) { draggedNode.x = kMouse.x; draggedNode.y = kMouse.y; draggedNode.tx = kMouse.x; draggedNode.ty = kMouse.y; }
+    const sx = e.clientX - r.left, sy = e.clientY - r.top;
+    kMouse.x = sx; kMouse.y = sy;
+    if (Math.hypot(sx - topoView.downX, sy - topoView.downY) > 4) topoView.moved = true;
+    if (draggedNode) {
+      const wm = topoScreenToWorld(sx, sy);
+      draggedNode.x = wm.x; draggedNode.y = wm.y; draggedNode.tx = wm.x; draggedNode.ty = wm.y;
+      draggedNode.pinnedPos = true;
+    } else if (topoView.panning) {
+      topoView.panX += sx - topoView.lastX;
+      topoView.panY += sy - topoView.lastY;
+      topoView.lastX = sx; topoView.lastY = sy;
+    }
   });
-  kc.addEventListener('mouseleave', () => { kMouse.x = -1; kMouse.y = -1; draggedNode = null; });
-  window.addEventListener('mouseup', () => { draggedNode = null; });
+  kc.addEventListener('mouseup', () => {
+    if (draggedNode && !topoView.moved && draggedNode.hostKey) {
+      openHostDrawer(draggedNode.hostKey);
+    }
+    draggedNode = null; topoView.panning = false;
+  });
+  kc.addEventListener('mouseleave', () => { kMouse.x = -1; kMouse.y = -1; draggedNode = null; topoView.panning = false; });
+  kc.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const r = kc.getBoundingClientRect();
+    const mx = e.clientX - r.left, my = e.clientY - r.top;
+    const factor = e.deltaY < 0 ? 1.12 : 0.89;
+    const nextZoom = Math.max(0.45, Math.min(2.8, topoView.zoom * factor));
+    topoView.panX = mx - (mx - topoView.panX) * (nextZoom / topoView.zoom);
+    topoView.panY = my - (my - topoView.panY) * (nextZoom / topoView.zoom);
+    topoView.zoom = nextZoom;
+  }, { passive: false });
 
-  // ============== 60FPS WORLD ARC MAP ==============
-  // Compact minimalist continent polygon outlines [lon, lat]
-  const CONTINENTS = [
-    [[-165,65],[-140,70],[-120,68],[-95,62],[-80,45],[-70,42],[-80,25],[-95,20],[-85,10],[-105,20],[-122,38],[-135,55],[-165,65]], // N. America
-    [[-80,10],[-60,5],[-35,-6],[-40,-22],[-55,-35],[-68,-54],[-75,-45],[-80,-5],[-80,10]], // S. America
-    [[-10,36],[0,44],[5,52],[15,58],[30,68],[42,65],[38,46],[25,38],[12,44],[0,36],[-10,36]], // Europe
-    [[-17,15],[10,35],[34,31],[42,12],[50,11],[40,-15],[25,-34],[15,-25],[10,4],[-10,6],[-17,15]], // Africa
-    [[38,45],[60,68],[105,72],[145,65],[140,42],[122,30],[105,10],[90,22],[72,20],[60,25],[48,30],[38,45]], // Asia
-    [[114,-22],[130,-12],[145,-15],[153,-28],[142,-38],[115,-34],[114,-22]] // Australia
+  $('topoOfflineBtn').addEventListener('click', () => {
+    topoShowOffline = !topoShowOffline;
+    $('topoOfflineBtn').classList.toggle('active', topoShowOffline);
+    if (latestState) syncKineticGraph(latestState);
+  });
+  $('topoProcsBtn').addEventListener('click', () => {
+    topoShowProcs = !topoShowProcs;
+    $('topoProcsBtn').classList.toggle('active', topoShowProcs);
+    if (latestState) syncKineticGraph(latestState);
+  });
+  $('topoZoomIn').addEventListener('click', () => { topoView.zoom = Math.min(2.8, topoView.zoom * 1.2); });
+  $('topoZoomOut').addEventListener('click', () => { topoView.zoom = Math.max(0.45, topoView.zoom / 1.2); });
+  $('topoResetBtn').addEventListener('click', () => {
+    topoView.zoom = 1; topoView.panX = 0; topoView.panY = 0;
+    for (const n of kNodes.values()) n.pinnedPos = false;
+    if (latestState) syncKineticGraph(latestState);
+  });
+
+  // ============== HIGH-DETAIL GEODESIC WORLD OUTBOUND ARC MAP ==============
+  // Detailed multi-polygon world coastlines [lon, lat] (equirectangular, zero external CDNs)
+  const WORLD_POLYS = [
+    // North America & Central America
+    [[-168,65],[-162,70],[-156,71],[-141,70],[-130,70],[-124,69],[-114,68],[-96,68],[-84,66],[-82,63],[-92,62],[-94,58],[-88,56],[-80,52],[-78,55],[-79,61],[-74,62],[-65,60],[-60,55],[-55,52],[-60,47],[-66,44],[-70,42],[-74,40],[-76,35],[-80,32],[-80,25],[-82,25],[-83,29],[-89,30],[-94,29],[-97,26],[-97,21],[-94,18],[-90,21],[-87,21],[-88,16],[-83,15],[-83,10],[-79,9],[-77,8],[-80,8],[-84,9],[-88,13],[-93,15],[-100,17],[-105,20],[-109,24],[-113,29],[-114,31],[-110,24],[-112,24],[-117,32],[-122,37],[-124,42],[-124,48],[-130,54],[-138,59],[-148,60],[-154,58],[-162,55],[-166,60],[-168,65]],
+    // Greenland
+    [[-52,60],[-43,60],[-34,68],[-20,74],[-18,81],[-38,83],[-58,81],[-72,77],[-60,72],[-54,66],[-52,60]],
+    // Baffin Island
+    [[-85,72],[-75,73],[-64,67],[-66,63],[-74,64],[-80,68],[-85,72]],
+    // Iceland
+    [[-24,64],[-22,66],[-14,66],[-14,64],[-20,63.5],[-24,64]],
+    // Cuba & Hispaniola
+    [[-84.5,22],[-80,23],[-74.5,20.2],[-77,19.8],[-82,21.5],[-84.5,22]],
+    [[-74,18.5],[-71,19.8],[-68.5,18.5],[-71.5,18],[-74,18.5]],
+    // South America
+    [[-78,9],[-75,11],[-70,12],[-62,10],[-52,5],[-48,0],[-42,-3],[-35,-6],[-35,-10],[-39,-16],[-41,-22],[-48,-26],[-53,-34],[-58,-38],[-65,-42],[-67,-48],[-68,-54],[-71,-55],[-74,-50],[-73,-42],[-71,-30],[-70,-18],[-77,-12],[-81,-5],[-80,1],[-78,9]],
+    // Great Britain & Ireland
+    [[-5.5,50],[-3,50.5],[1.5,51.2],[1.5,53],[-1.5,55.5],[-2,57.5],[-5,58.5],[-6,56],[-4.5,53.5],[-5.5,50]],
+    [[-10,51.8],[-9.5,54.2],[-6,55.2],[-6,52.2],[-10,51.8]],
+    // Continental Europe (Iberia, France, Italy, Balkans, Greece, Eastern Europe)
+    [[-9.5,37],[-9,43],[-2,43.5],[-4.5,48],[2,51],[5,53],[8.5,54],[9,57],[11,55],[14,54],[20,55],[24,57],[28,60],[31,60],[38,55],[42,48],[39,47],[34,45],[30,46],[28,41],[26,40],[23,37],[20,39],[18,41],[14,45],[12.5,44],[16,40],[18.2,40],[15.5,38],[12.5,41.8],[9,44.4],[5,43.3],[3,42],[0,39],[-5.5,36],[-9.5,37]],
+    // Sicily & Sardinia
+    [[12.5,38],[15.5,38.2],[15,36.8],[12.5,37.8],[12.5,38]],
+    // Scandinavia
+    [[5,59],[5.5,62],[11,65],[16,69],[26,71],[31,70],[29,66],[25,65],[21,63],[22,60],[27,60.5],[20,60],[18,59],[16,56],[13,55.5],[11,58.5],[8,58],[5,59]],
+    // Africa
+    [[-17,15],[-16,21],[-10,30],[-6,35.8],[3,36.8],[11,37],[11,33],[20,32],[25,31.5],[32.5,31.2],[35,26],[39,18],[43,12],[51,11.5],[48,4],[41,-2],[40,-10],[40,-15],[35,-24],[31,-30],[25,-34],[18.5,-34],[15,-26],[12,-16],[12,-6],[9,4],[3,6],[-4,5],[-10,5],[-15,11],[-17,15]],
+    // Madagascar
+    [[49,-12],[50.2,-16],[47,-25],[44,-25],[44.5,-18],[49,-12]],
+    // Arabian Peninsula & Anatolia / Middle East
+    [[26,39.5],[36,41.5],[42,41],[48,30],[56,26],[59.5,22.5],[53,16],[44,12.8],[40,19],[35,28],[34.5,32],[36,36.5],[30,36.5],[26,39.5]],
+    // Mainland Asia (Siberia, China, Korea, Indochina, Malay Peninsula, India, Pakistan, Iran)
+    [[42,48],[48,46],[52,40],[49,30],[56,26],[62,25],[67,25],[70,22],[72.8,19],[75,13],[77.5,8.2],[80.2,13],[83,17.5],[88,22],[92,21],[94,16],[98,15],[100,13],[101,8],[103.8,1.3],[103,5],[100.5,13.5],[104,10.5],[109,12],[109,16],[107,21],[114,22.3],[120,25],[122,31],[119,35],[122,37],[118,39],[124,40],[126,35],[129,35.5],[129,40],[135,44],[141,52],[138,56],[150,59],[157,51],[162,56],[163,60],[178,66],[168,70],[140,73],[110,76],[85,74],[68,70],[58,69],[44,67],[39,65],[31,60],[38,55],[42,48]],
+    // Sri Lanka
+    [[79.8,9.5],[81.8,7.5],[80.5,6],[79.8,7.5],[79.8,9.5]],
+    // Japan (Hokkaido, Honshu, Kyushu)
+    [[140,42],[145,43.5],[144,45],[141.5,45.2],[140,42]],
+    [[130.5,34],[135,34.5],[140,35.5],[141.5,38.5],[141,41.3],[139.5,39.5],[136.5,36.8],[132,35.3],[130.5,34]],
+    [[130,33.5],[131.8,33],[130.8,31.2],[129.8,32.5],[130,33.5]],
+    // Taiwan
+    [[120.2,22.5],[121.6,25.2],[121.9,24.5],[120.8,22],[120.2,22.5]],
+    // Philippines (Luzon & Mindanao)
+    [[120,14],[120.5,18.5],[122.5,18],[122.8,14],[121,13.5],[120,14]],
+    [[122.5,7],[126.2,9.5],[126.4,6.5],[124,6],[122.5,7]],
+    // Sumatra, Java, Borneo, Sulawesi, New Guinea
+    [[95.3,5.5],[99,3.5],[104,-1.5],[105.5,-5.8],[102,-4],[98,0.5],[95.3,5.5]],
+    [[105.5,-6.2],[114.4,-7.8],[114.2,-8.6],[106,-7.2],[105.5,-6.2]],
+    [[109,1.5],[115,5],[118.5,6.5],[118.5,1],[116,-3.5],[111,-3],[109,1.5]],
+    [[119,-5],[120.5,-1],[125,1.5],[123,-1],[122,-4.5],[119,-5]],
+    [[131,-1.5],[136,-2],[141,-2.5],[147,-6],[150.5,-10],[146,-9],[141,-8.5],[136,-4.5],[131,-1.5]],
+    // Australia & Tasmania
+    [[114,-22],[119,-20],[123,-17],[129,-14],[132,-11.5],[136.5,-12.5],[136,-15],[141,-17],[142.5,-11],[146,-17],[150,-22],[153.5,-28],[151,-34],[149.5,-37.5],[145,-38.5],[138.5,-35.5],[135,-34],[129,-31.8],[122,-34],[115,-34.2],[114,-28],[114,-22]],
+    [[144.8,-41],[148.2,-41],[147,-43.4],[145.5,-43],[144.8,-41]],
+    // New Zealand (North & South Islands)
+    [[173,-35],[178,-37.8],[175.5,-41.4],[174,-39.2],[173,-35]],
+    [[172.8,-41],[174,-42],[170.5,-46],[167,-46.3],[168.5,-43.5],[172.8,-41]]
   ];
+
+  // IANA Timezone -> accurate [lon, lat, label] for local sensor origin
+  const TZ_COORDS = {
+    'Asia/Kolkata': [77.59, 19.08, 'India (IST)'],
+    'Asia/Calcutta': [77.59, 19.08, 'India (IST)'],
+    'Asia/Dubai': [55.27, 25.20, 'Dubai'],
+    'Asia/Singapore': [103.82, 1.35, 'Singapore'],
+    'Asia/Tokyo': [139.69, 35.69, 'Tokyo'],
+    'Asia/Seoul': [126.98, 37.57, 'Seoul'],
+    'Asia/Hong_Kong': [114.17, 22.32, 'Hong Kong'],
+    'Asia/Shanghai': [121.47, 31.23, 'Shanghai'],
+    'Asia/Taipei': [121.56, 25.03, 'Taipei'],
+    'Asia/Bangkok': [100.50, 13.76, 'Bangkok'],
+    'Asia/Jakarta': [106.85, -6.21, 'Jakarta'],
+    'Asia/Manila': [120.98, 14.60, 'Manila'],
+    'Asia/Karachi': [67.01, 24.86, 'Karachi'],
+    'Asia/Dhaka': [90.41, 23.81, 'Dhaka'],
+    'Asia/Riyadh': [46.68, 24.71, 'Riyadh'],
+    'Europe/London': [-0.13, 51.51, 'London'],
+    'Europe/Dublin': [-6.26, 53.35, 'Dublin'],
+    'Europe/Paris': [2.35, 48.86, 'Paris'],
+    'Europe/Berlin': [13.40, 52.52, 'Berlin'],
+    'Europe/Amsterdam': [4.90, 52.37, 'Amsterdam'],
+    'Europe/Zurich': [8.54, 47.38, 'Zurich'],
+    'Europe/Madrid': [-3.70, 40.42, 'Madrid'],
+    'Europe/Rome': [12.50, 41.90, 'Rome'],
+    'Europe/Stockholm': [18.07, 59.33, 'Stockholm'],
+    'Europe/Warsaw': [21.01, 52.23, 'Warsaw'],
+    'Europe/Istanbul': [28.98, 41.01, 'Istanbul'],
+    'Europe/Moscow': [37.62, 55.76, 'Moscow'],
+    'America/New_York': [-74.01, 40.71, 'New York'],
+    'America/Toronto': [-79.38, 43.65, 'Toronto'],
+    'America/Chicago': [-87.63, 41.88, 'Chicago'],
+    'America/Denver': [-104.99, 39.74, 'Denver'],
+    'America/Los_Angeles': [-118.24, 34.05, 'Los Angeles'],
+    'America/Vancouver': [-123.12, 49.28, 'Vancouver'],
+    'America/Phoenix': [-112.07, 33.45, 'Phoenix'],
+    'America/Sao_Paulo': [-46.63, -23.55, 'São Paulo'],
+    'America/Mexico_City': [-99.13, 19.43, 'Mexico City'],
+    'America/Argentina/Buenos_Aires': [-58.38, -34.60, 'Buenos Aires'],
+    'Australia/Sydney': [151.21, -33.87, 'Sydney'],
+    'Australia/Melbourne': [144.96, -37.81, 'Melbourne'],
+    'Pacific/Auckland': [174.76, -36.85, 'Auckland'],
+    'Africa/Johannesburg': [28.05, -26.20, 'Johannesburg'],
+    'Africa/Cairo': [31.24, 30.04, 'Cairo'],
+    'Africa/Lagos': [3.38, 6.52, 'Lagos']
+  };
+
+  function detectDefaultOrigin() {
+    try {
+      const saved = JSON.parse(localStorage.getItem('netscan_world_origin') || 'null');
+      if (saved && typeof saved.lon === 'number' && typeof saved.lat === 'number') return saved;
+    } catch (_) {}
+    try {
+      const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      if (tz && TZ_COORDS[tz]) {
+        const [lon, lat, label] = TZ_COORDS[tz];
+        return { lon, lat, label };
+      }
+    } catch (_) {}
+    const tzLon = Math.max(-165, Math.min(165, -(new Date().getTimezoneOffset() / 60) * 15));
+    return { lon: tzLon, lat: 25, label: `${tzLon.toFixed(0)}°E` };
+  }
+
+  let worldOrigin = detectDefaultOrigin();
+  let worldView = { zoom: 1, panX: 0, panY: 0, panning: false, lastX: 0, lastY: 0 };
+  let worldMouse = { x: -1, y: -1 };
   let worldTick = 0;
+
+  const WORLD_LAT_MAX = 80;
+  const WORLD_LAT_MIN = -58;
+
+  function worldLonLatToBase(lon, lat, w, h) {
+    const x = ((lon + 180) / 360) * w;
+    const y = ((WORLD_LAT_MAX - lat) / (WORLD_LAT_MAX - WORLD_LAT_MIN)) * h;
+    return [x, y];
+  }
+
+  function worldBaseToLonLat(bx, by, w, h) {
+    const lon = (bx / w) * 360 - 180;
+    const lat = WORLD_LAT_MAX - (by / h) * (WORLD_LAT_MAX - WORLD_LAT_MIN);
+    return [Math.max(-180, Math.min(180, lon)), Math.max(WORLD_LAT_MIN, Math.min(WORLD_LAT_MAX, lat))];
+  }
+
+  // Spherical Great-Circle interpolation (slerp) returning [lon, lat] points
+  function greatCirclePoints(lon1, lat1, lon2, lat2, steps) {
+    const rad = Math.PI / 180, deg = 180 / Math.PI;
+    const p1 = lat1 * rad, l1 = lon1 * rad;
+    const p2 = lat2 * rad, l2 = lon2 * rad;
+    const x1 = Math.cos(p1) * Math.cos(l1), y1 = Math.cos(p1) * Math.sin(l1), z1 = Math.sin(p1);
+    const x2 = Math.cos(p2) * Math.cos(l2), y2 = Math.cos(p2) * Math.sin(l2), z2 = Math.sin(p2);
+    const dot = Math.max(-1, Math.min(1, x1 * x2 + y1 * y2 + z1 * z2));
+    const omega = Math.acos(dot);
+    const sinO = Math.sin(omega);
+    const pts = [];
+    for (let i = 0; i <= steps; i++) {
+      const f = i / steps;
+      let x, y, z;
+      if (sinO < 1e-5) {
+        x = x1 + (x2 - x1) * f; y = y1 + (y2 - y1) * f; z = z1 + (z2 - z1) * f;
+      } else {
+        const a = Math.sin((1 - f) * omega) / sinO;
+        const b = Math.sin(f * omega) / sinO;
+        x = a * x1 + b * x2; y = a * y1 + b * y2; z = a * z1 + b * z2;
+      }
+      const lat = Math.atan2(z, Math.hypot(x, y)) * deg;
+      const lon = Math.atan2(y, x) * deg;
+      pts.push([lon, lat]);
+    }
+    return pts;
+  }
 
   function drawWorldMap() {
     const canvas = $('worldCanvas');
     const ctx = canvas.getContext('2d');
     const dpr = window.devicePixelRatio || 1;
     const rect = canvas.getBoundingClientRect();
-    const w = Math.max(260, Math.floor(rect.width)), h = 270;
+    const w = Math.max(320, Math.floor(rect.width)), h = 390;
     if (canvas.width !== w * dpr || canvas.height !== h * dpr) { canvas.width = w * dpr; canvas.height = h * dpr; }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
 
-    const proj = (lon, lat) => [((lon + 180) / 360) * w, ((90 - lat) / 180) * h];
+    // Deep obsidian ocean backdrop
+    ctx.fillStyle = '#060507';
+    ctx.fillRect(0, 0, w, h);
 
-    // Subtle graticule
-    ctx.strokeStyle = '#1b0c10'; ctx.lineWidth = 0.8;
-    for (let lon = -120; lon <= 120; lon += 60) {
+    $('worldOriginLbl').textContent = `Origin: ${worldOrigin.label} (${worldOrigin.lat.toFixed(1)}°, ${worldOrigin.lon.toFixed(1)}°)`;
+
+    ctx.save();
+    ctx.translate(worldView.panX, worldView.panY);
+    ctx.scale(worldView.zoom, worldView.zoom);
+
+    const proj = (lon, lat) => worldLonLatToBase(lon, lat, w, h);
+
+    // Graticule (every 30° lon, 20° lat) + dashed Equator & Tropics
+    ctx.lineWidth = 0.75 / worldView.zoom;
+    for (let lon = -150; lon <= 150; lon += 30) {
       const [x] = proj(lon, 0);
+      ctx.strokeStyle = lon === 0 ? 'rgba(92,22,30,0.45)' : 'rgba(42,20,25,0.55)';
       ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke();
     }
-    for (let lat = -60; lat <= 60; lat += 30) {
+    for (let lat = -40; lat <= 60; lat += 20) {
       const [, y] = proj(0, lat);
+      ctx.strokeStyle = lat === 0 ? 'rgba(150,44,56,0.45)' : 'rgba(42,20,25,0.55)';
+      if (lat === 0) ctx.setLineDash([5 / worldView.zoom, 4 / worldView.zoom]);
       ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
+      ctx.setLineDash([]);
     }
 
-    // Continents
-    ctx.fillStyle = '#160b0e'; ctx.strokeStyle = '#4c171f'; ctx.lineWidth = 1;
-    for (const poly of CONTINENTS) {
+    // High-detail landmass polygons
+    ctx.fillStyle = '#151014';
+    ctx.strokeStyle = '#5a222b';
+    ctx.lineWidth = 1.0 / worldView.zoom;
+    ctx.lineJoin = 'round';
+    for (const poly of WORLD_POLYS) {
       ctx.beginPath();
-      poly.forEach(([lon, lat], i) => {
-        const [x, y] = proj(lon, lat);
+      for (let i = 0; i < poly.length; i++) {
+        const [x, y] = proj(poly[i][0], poly[i][1]);
         if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-      });
-      ctx.closePath(); ctx.fill(); ctx.stroke();
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
     }
 
-    // Host origin (approx local timezone lon)
-    const tzLon = -(new Date().getTimezoneOffset() / 60) * 15;
-    const [hx, hy] = proj(Math.max(-160, Math.min(160, tzLon)), 34);
-
-    // Aggregate active geo targets
+    // Aggregate active outbound destinations from both local sockets & Sophos IPFIX flows
     const targets = new Map();
+    const ingestGeo = (geo, bytes, rtt, domain, source) => {
+      if (!geo || typeof geo.lat !== 'number' || typeof geo.lon !== 'number') return;
+      const key = `${geo.city},${geo.country}`;
+      const cur = targets.get(key) || {
+        geo, bytes: 0, flows: 0, rtt: rtt ?? null,
+        asns: new Set(), domains: new Set(), hasIpfix: false
+      };
+      cur.bytes += (bytes || 1);
+      cur.flows += 1;
+      if (geo.asn) cur.asns.add(`${geo.asn} ${geo.org || ''}`.trim());
+      if (domain) cur.domains.add(domain);
+      if (source === 'ipfix') cur.hasIpfix = true;
+      if (rtt && (!cur.rtt || rtt < cur.rtt)) cur.rtt = rtt;
+      targets.set(key, cur);
+    };
     if (latestState && latestState.sockets) {
       for (const sk of latestState.sockets) {
-        if (!sk.geo) continue;
-        const key = `${sk.geo.city},${sk.geo.country}`;
-        const cur = targets.get(key) || { geo: sk.geo, bytes: 0, rtt: sk.waterfall?.tcp_ms || latestState.current_point?.dns_rtt_ms || 30 };
-        cur.bytes += (sk.bytes || 1);
-        targets.set(key, cur);
+        ingestGeo(sk.geo, sk.bytes, sk.waterfall?.tcp_ms || latestState.current_point?.dns_rtt_ms, sk.sni_or_domain, 'socket');
       }
     }
-    const arcs = Array.from(targets.values()).slice(0, 14);
-    $('arcCountLbl').textContent = `${arcs.length} active arcs`;
-
-    worldTick = (worldTick + 0.008) % 1;
-    ctx.font = '9px monospace';
-
-    for (const a of arcs) {
-      const [tx, ty] = proj(a.geo.lon, a.geo.lat);
-      const mx = (hx + tx) / 2;
-      const dist = Math.hypot(tx - hx, ty - hy);
-      const my = Math.min(hy, ty) - Math.min(70, dist * 0.28);
-      const col = rttColor(a.rtt);
-
-      ctx.strokeStyle = col;
-      ctx.globalAlpha = 0.65;
-      ctx.lineWidth = Math.min(3.2, 1 + Math.log10(10 + a.bytes) * 0.35);
-      ctx.beginPath(); ctx.moveTo(hx, hy); ctx.quadraticCurveTo(mx, my, tx, ty); ctx.stroke();
-      ctx.globalAlpha = 1;
-
-      // Animated pulse dot on Bezier curve
-      const t = (worldTick + (Math.abs(a.geo.lon) % 10) * 0.1) % 1;
-      const px = (1 - t) * (1 - t) * hx + 2 * (1 - t) * t * mx + t * t * tx;
-      const py = (1 - t) * (1 - t) * hy + 2 * (1 - t) * t * my + t * t * ty;
-      ctx.fillStyle = '#fff'; ctx.shadowColor = col; ctx.shadowBlur = 7;
-      ctx.beginPath(); ctx.arc(px, py, 2.2, 0, Math.PI * 2); ctx.fill();
-      ctx.shadowBlur = 0;
-
-      // Target city pin
-      ctx.fillStyle = col;
-      ctx.beginPath(); ctx.arc(tx, ty, 3, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = '#e5d5d8';
-      ctx.fillText(a.geo.city, tx + 5, ty + 3);
+    if (latestState && latestState.ipfix_flows) {
+      for (const fl of latestState.ipfix_flows) {
+        ingestGeo(fl.geo, (fl.in_bytes || 0) + (fl.out_bytes || 0), latestState.current_point?.dns_rtt_ms, fl.domain || fl.ptr, 'ipfix');
+      }
     }
 
-    // Local origin beacon
-    ctx.fillStyle = '#dc2626'; ctx.shadowColor = '#ef4444'; ctx.shadowBlur = 10;
-    ctx.beginPath(); ctx.arc(hx, hy, 4.5, 0, Math.PI * 2); ctx.fill();
+    const arcs = Array.from(targets.values()).sort((a, b) => b.bytes - a.bytes).slice(0, 24);
+    $('arcCountLbl').textContent = `${arcs.length} active destinations (${arcs.reduce((s, a) => s + a.flows, 0)} flows)`;
+
+    worldTick = (worldTick + 0.0065) % 1;
+    const [hx, hy] = proj(worldOrigin.lon, worldOrigin.lat);
+
+    // Track hovered target & placed label boxes for collision avoidance
+    const wm = { x: (worldMouse.x - worldView.panX) / worldView.zoom, y: (worldMouse.y - worldView.panY) / worldView.zoom };
+    let hoveredTarget = null;
+    const placedLabels = [];
+
+    for (let idx = 0; idx < arcs.length; idx++) {
+      const a = arcs[idx];
+      const [tx, ty] = proj(a.geo.lon, a.geo.lat);
+      const col = a.hasIpfix ? '#9b73b9' : rttColor(a.rtt);
+      const gcPts = greatCirclePoints(worldOrigin.lon, worldOrigin.lat, a.geo.lon, a.geo.lat, 40);
+
+      // Draw great-circle path with clean antimeridian split (no horizontal map scars!)
+      ctx.strokeStyle = col;
+      ctx.globalAlpha = 0.72;
+      ctx.lineWidth = Math.min(3.2, (1.1 + Math.log10(10 + a.bytes) * 0.34)) / worldView.zoom;
+      ctx.beginPath();
+      let prevLon = null;
+      for (let i = 0; i < gcPts.length; i++) {
+        const [lon, lat] = gcPts[i];
+        const [px, py] = proj(lon, lat);
+        if (i === 0 || (prevLon !== null && Math.abs(lon - prevLon) > 180)) {
+          ctx.moveTo(px, py);
+        } else {
+          ctx.lineTo(px, py);
+        }
+        prevLon = lon;
+      }
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+
+      // Animated directional packet pulse traveling along the exact geodesic
+      const phase = (worldTick + (idx * 0.137)) % 1;
+      const pIdx = Math.min(gcPts.length - 1, Math.floor(phase * (gcPts.length - 1)));
+      const [plon, plat] = gcPts[pIdx];
+      const [ppx, ppy] = proj(plon, plat);
+      ctx.fillStyle = '#ffffff';
+      ctx.shadowColor = col;
+      ctx.shadowBlur = 8;
+      ctx.beginPath(); ctx.arc(ppx, ppy, 2.3 / worldView.zoom, 0, Math.PI * 2); ctx.fill();
+      ctx.shadowBlur = 0;
+
+      // Expanding subtle radar ring on destination hub
+      const ringPhase = (worldTick * 2 + idx * 0.19) % 1;
+      ctx.strokeStyle = col;
+      ctx.globalAlpha = (1 - ringPhase) * 0.55;
+      ctx.lineWidth = 1 / worldView.zoom;
+      ctx.beginPath(); ctx.arc(tx, ty, (3 + ringPhase * 9) / worldView.zoom, 0, Math.PI * 2); ctx.stroke();
+      ctx.globalAlpha = 1;
+
+      // Destination city pin
+      const isHover = worldMouse.x >= 0 && Math.hypot(wm.x - tx, wm.y - ty) <= 10 / worldView.zoom;
+      if (isHover) hoveredTarget = { type: 'dest', data: a, sx: tx * worldView.zoom + worldView.panX, sy: ty * worldView.zoom + worldView.panY };
+
+      ctx.fillStyle = isHover ? '#ffffff' : col;
+      ctx.beginPath(); ctx.arc(tx, ty, (isHover ? 4.5 : 3.2) / worldView.zoom, 0, Math.PI * 2); ctx.fill();
+
+      // Label with collision avoidance
+      const lbl = `${a.geo.city}, ${a.geo.country}`;
+      const lw = (lbl.length * 5.6 + 8) / worldView.zoom;
+      const lh = 12 / worldView.zoom;
+      const lx = tx + 6 / worldView.zoom, ly = ty - 4 / worldView.zoom;
+      const collides = !isHover && placedLabels.some(b =>
+        lx < b.x + b.w && lx + lw > b.x && ly - lh < b.y && ly > b.y - b.h
+      );
+      if (!collides) {
+        placedLabels.push({ x: lx, y: ly, w: lw, h: lh });
+        ctx.font = `${9.5 / worldView.zoom}px monospace`;
+        ctx.fillStyle = isHover ? '#ffffff' : '#dfd6d8';
+        ctx.fillText(lbl, lx, ly + 3 / worldView.zoom);
+      }
+    }
+
+    // Local Sensor Origin Beacon with pulsing radar ring
+    const oRing = (worldTick * 1.5) % 1;
+    ctx.strokeStyle = '#d72638';
+    ctx.globalAlpha = (1 - oRing) * 0.7;
+    ctx.lineWidth = 1.4 / worldView.zoom;
+    ctx.beginPath(); ctx.arc(hx, hy, (5 + oRing * 14) / worldView.zoom, 0, Math.PI * 2); ctx.stroke();
+    ctx.globalAlpha = 1;
+
+    ctx.fillStyle = '#d72638';
+    ctx.shadowColor = '#eb5c68';
+    ctx.shadowBlur = 10;
+    ctx.beginPath(); ctx.arc(hx, hy, 4.8 / worldView.zoom, 0, Math.PI * 2); ctx.fill();
     ctx.shadowBlur = 0;
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath(); ctx.arc(hx, hy, 1.8 / worldView.zoom, 0, Math.PI * 2); ctx.fill();
+
+    if (!hoveredTarget && worldMouse.x >= 0 && Math.hypot(wm.x - hx, wm.y - hy) <= 10 / worldView.zoom) {
+      hoveredTarget = { type: 'origin', sx: hx * worldView.zoom + worldView.panX, sy: hy * worldView.zoom + worldView.panY };
+    }
+
+    ctx.restore();
+
+    // Interactive World Map Tooltip
+    const wTip = $('worldTip');
+    if (hoveredTarget) {
+      if (hoveredTarget.type === 'origin') {
+        wTip.innerHTML = `<strong>Local Sensor Origin</strong><br>${esc(worldOrigin.label)} (${worldOrigin.lat.toFixed(2)}°, ${worldOrigin.lon.toFixed(2)}°)<br><span style="color:var(--muted)">Shift+Click map to reposition</span>`;
+      } else {
+        const a = hoveredTarget.data;
+        const asns = Array.from(a.asns).slice(0, 3).join('<br>') || '--';
+        const doms = Array.from(a.domains).slice(0, 4).join(', ') || '--';
+        wTip.innerHTML = `<strong>${esc(a.geo.city)}, ${esc(a.geo.country)}</strong> (${a.geo.lat.toFixed(2)}°, ${a.geo.lon.toFixed(2)}°)<br>${esc(asns).replace(/&lt;br&gt;/g, '<br>')}<br>Flows: <strong>${a.flows}</strong> · Volume: <strong>${fmtBytes(a.bytes)}</strong> · RTT: ${fmtMs(a.rtt)}<br><span style="color:var(--ember)">${esc(doms)}</span>`;
+      }
+      wTip.style.display = 'block';
+      wTip.style.left = `${Math.min(w - 230, Math.max(8, hoveredTarget.sx + 14))}px`;
+      wTip.style.top = `${Math.max(8, Math.min(h - 90, hoveredTarget.sy - 20))}px`;
+    } else {
+      wTip.style.display = 'none';
+    }
   }
+
+  const wc = $('worldCanvas');
+  wc.addEventListener('mousedown', (e) => {
+    const r = wc.getBoundingClientRect();
+    const sx = e.clientX - r.left, sy = e.clientY - r.top;
+    if (e.shiftKey) {
+      const bx = (sx - worldView.panX) / worldView.zoom;
+      const by = (sy - worldView.panY) / worldView.zoom;
+      const [lon, lat] = worldBaseToLonLat(bx, by, r.width, 390);
+      worldOrigin = { lon, lat, label: 'Pinned Sensor' };
+      try { localStorage.setItem('netscan_world_origin', JSON.stringify(worldOrigin)); } catch (_) {}
+      return;
+    }
+    worldView.panning = true; worldView.lastX = sx; worldView.lastY = sy;
+  });
+  wc.addEventListener('mousemove', (e) => {
+    const r = wc.getBoundingClientRect();
+    const sx = e.clientX - r.left, sy = e.clientY - r.top;
+    worldMouse.x = sx; worldMouse.y = sy;
+    if (worldView.panning) {
+      worldView.panX += sx - worldView.lastX;
+      worldView.panY += sy - worldView.lastY;
+      worldView.lastX = sx; worldView.lastY = sy;
+    }
+  });
+  wc.addEventListener('mouseup', () => { worldView.panning = false; });
+  wc.addEventListener('mouseleave', () => { worldMouse.x = -1; worldMouse.y = -1; worldView.panning = false; });
+  wc.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const r = wc.getBoundingClientRect();
+    const mx = e.clientX - r.left, my = e.clientY - r.top;
+    const factor = e.deltaY < 0 ? 1.15 : 0.87;
+    const nextZoom = Math.max(1, Math.min(5, worldView.zoom * factor));
+    worldView.panX = mx - (mx - worldView.panX) * (nextZoom / worldView.zoom);
+    worldView.panY = my - (my - worldView.panY) * (nextZoom / worldView.zoom);
+    if (nextZoom === 1) { worldView.panX = 0; worldView.panY = 0; }
+    worldView.zoom = nextZoom;
+  }, { passive: false });
+  $('worldZoomIn').addEventListener('click', () => { worldView.zoom = Math.min(5, worldView.zoom * 1.3); });
+  $('worldZoomOut').addEventListener('click', () => {
+    worldView.zoom = Math.max(1, worldView.zoom / 1.3);
+    if (worldView.zoom === 1) { worldView.panX = 0; worldView.panY = 0; }
+  });
+  $('worldResetBtn').addEventListener('click', () => { worldView.zoom = 1; worldView.panX = 0; worldView.panY = 0; });
 
   function animLoop() {
     stepKinetic();
@@ -951,48 +1666,267 @@
     $('drawerBackdrop').classList.add('open');
   }
 
-  function renderHosts(hosts) {
-    const q = $('hostFilter').value.trim().toLowerCase();
-    let list = (hosts || []).slice();
-    if (q) {
-      list = list.filter(h => `${h.ip} ${h.mac||''} ${h.vendor||''} ${h.hostname||''} ${h.device_type||''} ${(h.ports||[]).map(p=>p.port).join(' ')}`.toLowerCase().includes(q));
-    }
-    if (hostSort === 'ip') list.sort((a, b) => ipToNum(a.ip) - ipToNum(b.ip));
-    else list.sort((a, b) => (b.last_seen || '').localeCompare(a.last_seen || ''));
-    $('hostCount').textContent = `${list.length} hosts`;
-    $('hostsTbody').innerHTML = list.length ? list.map(h => `
-      <tr data-ip="${esc(h.ip)}">
-        <td><strong>${esc(h.ip)}</strong>${h.is_gateway?' <span style="color:var(--ember)">[GW]</span>':''}${h.is_local?' <span style="color:var(--red-bright)">[ME]</span>':''}</td>
-        <td style="color:var(--muted)">${esc(h.mac || '--')}</td>
-        <td>${esc(h.vendor || 'Unknown')}</td>
-        <td>${esc(h.hostname || '')} ${h.device_type ? `<span class="tag tag-os">${esc(h.device_type)}</span>` : (h.hostname ? '' : '--')}</td>
-        <td>${(h.ports||[]).slice(0,5).map(p=>`<span class="tag">${p.port}/${esc(p.service)}</span>`).join('') || '--'}</td>
-        <td>${fmtMs(h.rtt_ms)}</td>
-        <td>${esc(h.status)}</td>
-      </tr>`).join('')
-      : '<tr><td colspan="7" style="color:var(--muted);text-align:center;padding:14px;">No matching hosts</td></tr>';
+  function fmtUptime(secs) {
+    if (secs === null || secs === undefined) return '--';
+    const d = Math.floor(secs / 86400), h = Math.floor((secs % 86400) / 3600), m = Math.floor((secs % 3600) / 60);
+    return d > 0 ? `${d}d ${h}h` : h > 0 ? `${h}h ${m}m` : `${m}m`;
   }
 
-  function openHostDrawer(ip) {
+  function fmtBps(bps) {
+    if (!bps) return '0 bps';
+    if (bps >= 1e6) return `${(bps / 1e6).toFixed(2)} Mbps`;
+    if (bps >= 1e3) return `${(bps / 1e3).toFixed(1)} Kbps`;
+    return `${bps} bps`;
+  }
+
+  function deviceDisplayName(h) {
+    if (h.name) return h.name;
+    if (h.hostname) return h.hostname;
+    if (!h.registered && h.mac) return '[UNREGISTERED]';
+    return h.ip || h.mac || 'Unknown';
+  }
+
+  function flowsForDevice(h) {
+    if (!latestState || !latestState.ipfix_flows) return [];
+    return latestState.ipfix_flows.filter(f =>
+      (h.key && f.device_key === h.key) ||
+      (h.mac && f.device_mac === h.mac) ||
+      (h.ip && (f.lan_ip === h.ip || f.src_ip === h.ip || f.dst_ip === h.ip))
+    );
+  }
+
+  function renderHosts(hosts) {
+    const all = (hosts || []).slice();
+    const onlineCnt = all.filter(h => h.online).length;
+    const offlineCnt = all.filter(h => !h.online).length;
+    const unregCnt = all.filter(h => !h.registered).length;
+    $('cntAll').textContent = `(${all.length})`;
+    $('cntOnline').textContent = `(${onlineCnt})`;
+    $('cntOffline').textContent = `(${offlineCnt})`;
+    $('cntUnreg').textContent = `(${unregCnt})`;
+
+    let list = all;
+    if (deviceTab === 'online') list = list.filter(h => h.online);
+    else if (deviceTab === 'offline') list = list.filter(h => !h.online);
+    else if (deviceTab === 'unregistered') list = list.filter(h => !h.registered);
+
+    const q = $('hostFilter').value.trim().toLowerCase();
+    if (q) {
+      list = list.filter(h => {
+        const doms = (h.top_domains || []).map(d => `${d.domain} ${d.asn || ''}`).join(' ');
+        const devFlows = flowsForDevice(h).map(f => `${f.domain || ''} ${f.ptr || ''} ${f.remote_ip} ${f.geo ? f.geo.asn + ' ' + f.geo.org : ''}`).join(' ');
+        const hay = `${h.name||''} ${h.role||''} ${h.registered?'registered':'unregistered'} ${h.ip||''} ${h.mac||''} ${h.vendor||''} ${h.hostname||''} ${h.device_type||''} ${doms} ${devFlows} ${(h.ports||[]).map(p=>p.port).join(' ')}`.toLowerCase();
+        return hay.includes(q);
+      });
+    }
+
+    if (hostSort === 'ip') {
+      list.sort((a, b) => {
+        if (a.online !== b.online) return a.online ? -1 : 1;
+        const na = a.ip ? ipToNum(a.ip) : 0xFFFFFFFF;
+        const nb = b.ip ? ipToNum(b.ip) : 0xFFFFFFFF;
+        return na - nb || (a.key || '').localeCompare(b.key || '');
+      });
+    } else {
+      list.sort((a, b) => {
+        if (a.online !== b.online) return a.online ? -1 : 1;
+        const ba = (a.rx_bytes || 0) + (a.tx_bytes || 0);
+        const bb = (b.rx_bytes || 0) + (b.tx_bytes || 0);
+        return (bb - ba) || (b.last_seen || '').localeCompare(a.last_seen || '');
+      });
+    }
+
+    $('hostCount').textContent = `${list.length} devices`;
+    $('hostsTbody').innerHTML = list.length ? list.map(h => {
+      const nameHtml = h.registered
+        ? `<strong style="color:#fff">${esc(deviceDisplayName(h))}</strong>${h.role ? ` <span class="tag tag-role">${esc(h.role)}</span>` : ''}${h.pinned ? ' <span style="color:var(--gold)" title="Pinned">★</span>' : ''}`
+        : `${h.hostname ? `<strong>${esc(h.hostname)}</strong> ` : ''}<span class="tag tag-unreg">[UNREGISTERED]</span>${h.device_type ? ` <span class="tag tag-os">${esc(h.device_type)}</span>` : ''}`;
+      const ipHtml = h.ip
+        ? `<strong>${esc(h.ip)}</strong>${h.is_gateway?' <span style="color:var(--ember)">[GW]</span>':''}${h.is_local?' <span style="color:var(--red-bright)">[ME]</span>':''}`
+        : '<span style="color:var(--muted)">--</span>';
+      const trafficHtml = (h.rx_bytes || h.tx_bytes)
+        ? `<span class="rx-val">↓${fmtBytes(h.rx_bytes)}</span> <span class="tx-val">↑${fmtBytes(h.tx_bytes)}</span>`
+        : '<span style="color:var(--muted)">--</span>';
+      const topDom = (h.top_domains && h.top_domains.length)
+        ? `<span style="color:var(--ember)">${esc(h.top_domains[0].domain)}</span>${h.top_domains[0].asn ? ` <span style="color:var(--muted)">(${esc(h.top_domains[0].asn.split(' ')[0])})</span>` : ''}`
+        : ((h.ports||[]).length ? h.ports.slice(0,3).map(p=>`<span class="tag">${p.port}/${esc(p.service)}</span>`).join('') : '<span style="color:var(--muted)">--</span>');
+      const statusHtml = h.online
+        ? '<span class="tag tag-on">ONLINE</span>'
+        : `<span class="tag tag-off">${esc((h.status || 'OFFLINE').toUpperCase())}</span>`;
+      return `<tr data-key="${esc(h.key)}">
+        <td>${nameHtml}</td>
+        <td>${ipHtml}</td>
+        <td style="color:var(--muted)">${esc(h.mac || '--')}</td>
+        <td>${esc(h.vendor || 'Unknown')}</td>
+        <td>${trafficHtml}</td>
+        <td>${topDom}</td>
+        <td>${statusHtml}</td>
+      </tr>`;
+    }).join('')
+      : '<tr><td colspan="7" style="color:var(--muted);text-align:center;padding:14px;">No matching devices</td></tr>';
+  }
+
+  function drawDeviceSparkline(points) {
+    const canvas = $('deviceSparkCanvas');
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    const dpr = window.devicePixelRatio || 1;
+    const rect = canvas.getBoundingClientRect();
+    const w = Math.max(260, Math.floor(rect.width)), h = 92;
+    if (canvas.width !== w * dpr || canvas.height !== h * dpr) { canvas.width = w * dpr; canvas.height = h * dpr; }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+
+    const data = points || [];
+    const padL = 8, padR = 8, padT = 14, padB = 14;
+    const cw = w - padL - padR, ch = h - padT - padB;
+    let maxV = 1024;
+    for (const p of data) {
+      if (p.rx_bps > maxV) maxV = p.rx_bps;
+      if (p.tx_bps > maxV) maxV = p.tx_bps;
+    }
+    maxV *= 1.15;
+
+    ctx.strokeStyle = '#240f13'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(padL, padT + ch / 2); ctx.lineTo(w - padR, padT + ch / 2); ctx.stroke();
+
+    const plot = (key, col) => {
+      if (data.length < 2) return;
+      ctx.strokeStyle = col; ctx.lineWidth = 1.8; ctx.beginPath();
+      data.forEach((p, i) => {
+        const x = padL + (i / (data.length - 1)) * cw;
+        const y = padT + ch - (Math.min(p[key] || 0, maxV) / maxV) * ch;
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+    };
+    plot('rx_bps', '#f87171');
+    plot('tx_bps', '#fb923c');
+
+    ctx.font = '10px monospace';
+    ctx.fillStyle = '#f87171'; ctx.fillText(`RX Peak: ${fmtBps(Math.max(0, ...data.map(p => p.rx_bps || 0)))}`, 8, 11);
+    ctx.fillStyle = '#fb923c'; ctx.fillText(`TX Peak: ${fmtBps(Math.max(0, ...data.map(p => p.tx_bps || 0)))}`, 175, 11);
+  }
+
+  function renderDeviceXrayDynamic(h) {
+    drawDeviceSparkline(h.sparkline || []);
+    const liveEl = $('xrayLiveStats');
+    if (liveEl) {
+      liveEl.innerHTML = `<span class="rx-val">RX ${fmtBps(h.rx_bps)} (${fmtBytes(h.rx_bytes)})</span> · <span class="tx-val">TX ${fmtBps(h.tx_bps)} (${fmtBytes(h.tx_bytes)})</span> · Last seen: <strong>${esc((h.last_seen || '').replace('T', ' ').slice(0, 19))} UTC</strong>`;
+    }
+    const flowsEl = $('xrayFlowsBody');
+    if (flowsEl) {
+      const fls = flowsForDevice(h).slice(0, 40);
+      flowsEl.innerHTML = fls.length ? fls.map(f => `
+        <tr>
+          <td style="color:var(--red-bright)">${esc(f.proto_name)}</td>
+          <td style="color:var(--muted)">${esc(f.remote_ip)}:${f.remote_port}</td>
+          <td style="color:var(--ember)">${esc(f.domain || f.ptr || '--')}</td>
+          <td>${f.geo ? `${esc(f.geo.asn)} ${esc(f.geo.org)}` : '--'}</td>
+          <td>↓${fmtBytes(f.out_bytes)} / ↑${fmtBytes(f.in_bytes)}</td>
+        </tr>`).join('')
+        : '<tr><td colspan="5" style="color:var(--muted);text-align:center;padding:10px;">No active Sophos IPFIX flows for this device yet</td></tr>';
+    }
+    const domsEl = $('xrayDomainsList');
+    if (domsEl) {
+      const doms = h.top_domains || [];
+      domsEl.innerHTML = doms.length ? doms.map(d =>
+        `<div style="display:flex;justify-content:space-between;padding:3px 0;border-bottom:1px solid #1a0c0f;">
+          <span style="color:var(--ember)">${esc(d.domain)} ${d.asn ? `<span style="color:var(--muted)">(${esc(d.asn)})</span>` : ''}</span>
+          <strong>${fmtBytes(d.bytes)}</strong>
+        </div>`).join('')
+        : '<div style="color:var(--muted)">No remote domains or ASNs recorded yet.</div>';
+    }
+  }
+
+  function openHostDrawer(hostKey) {
     if (!latestState) return;
-    const h = (latestState.hosts || []).find(x => x.ip === ip);
+    const h = (latestState.hosts || []).find(x => x.key === hostKey);
     if (!h) return;
-    $('drawerTitle').textContent = `Host: ${h.ip}`;
-    $('drawerPcapBtn').href = `/api/export.pcap?ip=${encodeURIComponent(h.ip)}`;
+    openDeviceKey = h.key;
+    $('drawerTitle').textContent = `Device X-Ray: ${deviceDisplayName(h)}`;
+    $('drawerPcapBtn').style.display = h.ip ? 'inline-block' : 'none';
+    if (h.ip) $('drawerPcapBtn').href = `/api/export.pcap?ip=${encodeURIComponent(h.ip)}`;
+
     const portsHtml = (h.ports || []).length
       ? h.ports.map(p => `<div class="banner-card"><strong style="color:var(--ember)">${p.port}/tcp (${esc(p.service)})</strong><pre>${esc(p.banner || 'No banner')}</pre></div>`).join('')
       : '<div style="color:var(--muted)">No open ports detected.</div>';
+
+    const aliasSection = h.mac ? `
+      <div>
+        <div style="color:var(--red-bright);font-weight:700;font-size:11px;margin-bottom:5px;">DEVICE REGISTRY ALIAS (PERSISTS TO devices.json)</div>
+        <form class="alias-form" id="aliasForm">
+          <input id="aliasNameInput" type="text" placeholder="Human name (e.g. Alice MacBook)" value="${esc(h.name || h.hostname || '')}" required>
+          <input id="aliasRoleInput" type="text" placeholder="Role (e.g. Workstation, Server)" value="${esc(h.role || '')}">
+          <button class="btn" type="submit">SAVE</button>
+        </form>
+        <div id="aliasStatus" style="font-size:10.5px;color:var(--muted);margin-top:4px;"></div>
+      </div>` : '';
+
     $('drawerContent').innerHTML = `
+      ${aliasSection}
       <div class="kv-grid">
-        <div class="k">IP / MAC</div><div>${esc(h.ip)} · ${esc(h.mac || '--')}</div>
+        <div class="k">Status / Reg</div><div>${h.online ? '<span class="tag tag-on">ONLINE</span>' : '<span class="tag tag-off">OFFLINE</span>'} ${h.registered ? '<span class="tag tag-role">REGISTERED</span>' : '<span class="tag tag-unreg">[UNREGISTERED]</span>'}</div>
+        <div class="k">IP / MAC</div><div>${esc(h.ip || 'Unassigned')} · ${esc(h.mac || '--')}</div>
         <div class="k">Vendor</div><div>${esc(h.vendor || 'Unknown')}</div>
         <div class="k">Hostname / OS</div><div>${esc(h.hostname || '--')} · <span style="color:var(--ember)">${esc(h.device_type || '--')}</span></div>
-        <div class="k">RTT / Status</div><div>${fmtMs(h.rtt_ms)} · ${esc(h.status)}</div>
+        <div class="k">Last Seen</div><div>${esc((h.last_seen || '').replace('T', ' ').slice(0, 19))} UTC</div>
+      </div>
+      <div style="margin-top:10px;">
+        <div style="color:var(--red-bright);font-weight:700;font-size:11px;margin-bottom:4px;">LIVE RX / TX SPARKLINE</div>
+        <div id="xrayLiveStats" style="font-size:11px;margin-bottom:5px;color:var(--muted);"></div>
+        <canvas id="deviceSparkCanvas" class="spark-canvas"></canvas>
+      </div>
+      <div style="margin-top:12px;">
+        <div style="color:var(--red-bright);font-weight:700;font-size:11px;margin-bottom:5px;">ACTIVE SOPHOS IPFIX FLOWS</div>
+        <div class="table-wrap" style="max-height:190px;">
+          <table>
+            <thead><tr><th>PROTO</th><th>REMOTE</th><th>DOMAIN / PTR</th><th>ASN / ORG</th><th>VOLUME</th></tr></thead>
+            <tbody id="xrayFlowsBody"></tbody>
+          </table>
+        </div>
+      </div>
+      <div style="margin-top:12px;">
+        <div style="color:var(--red-bright);font-weight:700;font-size:11px;margin-bottom:5px;">TOP DOMAINS &amp; ASNs</div>
+        <div id="xrayDomainsList" style="background:#060405;border:1px solid var(--border);border-radius:4px;padding:8px;font-size:11px;"></div>
       </div>
       <div style="margin-top:12px;"><div style="color:var(--red-bright);font-weight:700;font-size:11px;margin-bottom:6px;">OPEN PORTS &amp; BANNERS</div>${portsHtml}</div>
       <div style="margin-top:10px;"><div style="color:var(--red-bright);font-weight:700;font-size:11px;margin-bottom:6px;">DHCP / mDNS / SSDP METADATA</div>${(h.metadata||[]).map(m=>`<div style="color:var(--muted)">• ${esc(m)}</div>`).join('') || '<div style="color:var(--muted)">None</div>'}</div>
     `;
+
+    const form = $('aliasForm');
+    if (form && h.mac) {
+      form.addEventListener('submit', async (ev) => {
+        ev.preventDefault();
+        const name = $('aliasNameInput').value.trim();
+        const role = $('aliasRoleInput').value.trim();
+        if (!name) return;
+        $('aliasStatus').textContent = 'Saving to devices.json...';
+        try {
+          const resp = await fetch('/api/devices/alias', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ mac: h.mac, name, role, pinned: true })
+          });
+          const data = await resp.json();
+          if (resp.ok && data.ok) {
+            $('aliasStatus').style.color = '#4ade80';
+            $('aliasStatus').textContent = `Saved ${data.mac} -> "${data.name}"`;
+            $('drawerTitle').textContent = `Device X-Ray: ${data.name}`;
+            fetchSnap();
+          } else {
+            $('aliasStatus').style.color = 'var(--red-bright)';
+            $('aliasStatus').textContent = data.error || 'Save failed';
+          }
+        } catch (err) {
+          $('aliasStatus').style.color = 'var(--red-bright)';
+          $('aliasStatus').textContent = 'Network error saving alias';
+        }
+      });
+    }
+
     $('drawerBackdrop').classList.add('open');
+    requestAnimationFrame(() => renderDeviceXrayDynamic(h));
   }
 
   function applyPointKpis(pt) {
@@ -1019,6 +1953,22 @@
     wanEl.textContent = `WAN: ${wanStatus}`;
     wanEl.className = 'pill ' + wanStatus.toLowerCase();
 
+    const snmpEl = $('hdrSnmp');
+    if (s.gateway_snmp) {
+      const snmp = s.gateway_snmp;
+      snmpEl.style.display = 'inline-block';
+      const label = snmp.sys_name || snmp.gateway_ip;
+      snmpEl.textContent = snmp.reachable
+        ? `SOPHOS ${label}: ↓${(snmp.rx_mbps || 0).toFixed(1)}M ↑${(snmp.tx_mbps || 0).toFixed(1)}M · up ${fmtUptime(snmp.uptime_secs)}`
+        : `SOPHOS ${label}: UNREACHABLE`;
+      snmpEl.className = 'pill ' + (snmp.reachable && snmp.link_up ? 'online' : 'offline');
+    } else {
+      snmpEl.style.display = 'none';
+    }
+
+    const ipfix = s.ipfix_stats || {};
+    $('hdrIpfix').textContent = `IPFIX:${ipfix.listen_port || 2055} (${ipfix.flows_decoded || 0}f/${ipfix.templates_cached || 0}t)`;
+
     const pcapMb = ((s.pcap_stats?.bytes_buffered || 0) / 1048576).toFixed(1);
     $('hdrPcap').textContent = `PCAP: ${pcapMb} MB (${s.pcap_stats?.packets_buffered || 0}p)`;
 
@@ -1026,6 +1976,11 @@
     renderWifi(s.wifi);
     syncKineticGraph(s);
     renderHosts(s.hosts || []);
+
+    if (openDeviceKey && $('drawerBackdrop').classList.contains('open')) {
+      const curDev = (s.hosts || []).find(x => x.key === openDeviceKey);
+      if (curDev) renderDeviceXrayDynamic(curDev);
+    }
 
     if (!replayMode) {
       applyPointKpis(s.current_point || {});
@@ -1045,6 +2000,14 @@
   bindTimeline('tpCanvas', (i) => { tpHoverIdx = i; });
   bindTimeline('latCanvas', (i) => { latHoverIdx = i; });
 
+  document.querySelectorAll('[data-dev-tab]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      deviceTab = btn.getAttribute('data-dev-tab');
+      document.querySelectorAll('[data-dev-tab]').forEach(b => b.classList.toggle('active', b === btn));
+      if (latestState) renderHosts(latestState.hosts || []);
+    });
+  });
+
   $('flowFilter').addEventListener('input', () => { if (latestState) renderFlows(latestState.sockets || []); });
   $('hostFilter').addEventListener('input', () => { if (latestState) renderHosts(latestState.hosts || []); });
   $('sortHostsBtn').addEventListener('click', () => {
@@ -1054,14 +2017,14 @@
   });
   $('flowsTbody').addEventListener('click', (e) => {
     const tr = e.target.closest('tr[data-inode]');
-    if (tr) openFlowDrawer(tr.getAttribute('data-inode'));
+    if (tr) { openDeviceKey = null; openFlowDrawer(tr.getAttribute('data-inode')); }
   });
   $('hostsTbody').addEventListener('click', (e) => {
-    const tr = e.target.closest('tr[data-ip]');
-    if (tr) openHostDrawer(tr.getAttribute('data-ip'));
+    const tr = e.target.closest('tr[data-key]');
+    if (tr) openHostDrawer(tr.getAttribute('data-key'));
   });
-  $('closeDrawerBtn').addEventListener('click', () => $('drawerBackdrop').classList.remove('open'));
-  $('drawerBackdrop').addEventListener('click', (e) => { if (e.target === $('drawerBackdrop')) $('drawerBackdrop').classList.remove('open'); });
+  $('closeDrawerBtn').addEventListener('click', () => { openDeviceKey = null; $('drawerBackdrop').classList.remove('open'); });
+  $('drawerBackdrop').addEventListener('click', (e) => { if (e.target === $('drawerBackdrop')) { openDeviceKey = null; $('drawerBackdrop').classList.remove('open'); } });
   $('rescanBtn').addEventListener('click', () => { if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ action: 'rescan' })); });
 
   async function fetchSnap() { try { const r = await fetch('/api/state'); if (r.ok) renderState(await r.json()); } catch (_) {} }

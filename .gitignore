@@ -6,6 +6,10 @@
 *.pcap
 *.pcapng
 
+# Local documentation & device registry
+/docs/
+devices.json.tmp
+
 # OS & editor files
 .DS_Store
 Thumbs.db

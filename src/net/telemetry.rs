@@ -79,6 +79,8 @@ pub async fn run_interface_and_socket_loop(state: Arc<RwLock<AppState>>) {
         };
 
         let mut summaries = Vec::new();
+        let mut primary_delta_bytes: u64 = 0;
+        let mut primary_delta_pkts: u64 = 0;
         let mut point = TelemetryPoint {
             timestamp: Utc::now(),
             gateway_rtt_ms: gw_rtt,
@@ -122,6 +124,8 @@ pub async fn run_interface_and_socket_loop(state: Arc<RwLock<AppState>>) {
                     point.tx_drops = cur.tx_drops;
                     point.rx_errors = cur.rx_errors;
                     point.tx_errors = cur.tx_errors;
+                    primary_delta_bytes = d_rx_b.saturating_add(d_tx_b);
+                    primary_delta_pkts = d_rx_p.saturating_add(d_tx_p);
                 }
             }
         }
@@ -157,12 +161,52 @@ pub async fn run_interface_and_socket_loop(state: Arc<RwLock<AppState>>) {
 
         {
             let mut guard = state.write().await;
+            // Fallback L7 protocol mixture in unprivileged mode when neither raw capture nor IPFIX is active
+            if !guard.has_raw_cap && guard.ipfix_stats.flows_decoded == 0 {
+                let active: Vec<&crate::state::SocketEntry> = sockets
+                    .iter()
+                    .filter(|s| {
+                        (s.state == "ESTABLISHED" || s.state == "OPEN" || s.state == "SYN_SENT")
+                            && s.remote_ip != "0.0.0.0"
+                            && s.remote_ip != "::"
+                            && s.remote_ip != "127.0.0.1"
+                            && s.remote_ip != "::1"
+                    })
+                    .collect();
+                let pool: Vec<&crate::state::SocketEntry> = if active.is_empty() {
+                    sockets.iter().collect()
+                } else {
+                    active
+                };
+                if !pool.is_empty() {
+                    let count = pool.len() as u64;
+                    let total_b = if primary_delta_bytes > 0 {
+                        primary_delta_bytes
+                    } else {
+                        count.saturating_mul(64)
+                    };
+                    let per_sock_b = (total_b / count).max(1);
+                    let per_sock_p = (primary_delta_pkts / count).max(1);
+                    for s in pool {
+                        guard
+                            .protocols
+                            .record_l7_label(&s.l7_protocol, per_sock_b, per_sock_p);
+                    }
+                } else if primary_delta_bytes > 0 {
+                    guard.protocols.other_bytes =
+                        guard.protocols.other_bytes.saturating_add(primary_delta_bytes);
+                    guard.protocols.other_pkts =
+                        guard.protocols.other_pkts.saturating_add(primary_delta_pkts.max(1));
+                }
+            }
+
             guard.wifi = wifi_info;
             guard.current_point = point.clone();
             guard.history.push_1s(point);
             guard.interfaces = summaries;
             guard.sockets = sockets;
             guard.tcp_retrans_total = cur_retrans_total;
+            guard.tick_device_sparklines();
         }
 
         sleep(Duration::from_secs(1)).await;
@@ -321,7 +365,7 @@ pub async fn run_wan_health_loop(state: Arc<RwLock<AppState>>) {
         };
 
         // 3. Lightweight upstream hop-trace every 30s (every 6th 5s cycle)
-        let new_hops = if cycle % 6 == 0 {
+        let new_hops = if cycle.is_multiple_of(6) {
             if has_raw {
                 let raw_hops = tokio::task::spawn_blocking(move || {
                     trace_upstream_hops_icmp(Ipv4Addr::new(1, 1, 1, 1))
